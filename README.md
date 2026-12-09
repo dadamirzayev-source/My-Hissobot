@@ -14,7 +14,7 @@
 ```bash
 sudo apt update && sudo apt install -y python3-venv git nginx
 sudo useradd -r -m -d /opt/my-hissobot hissobot
-sudo -u hissobot git clone https://github.com/dadamirzayev-source/my-hissobot /opt/my-hissobot
+sudo -u hissobot git clone https://github.com/dadamirzayev-source/My-Hissobot /opt/my-hissobot
 cd /opt/my-hissobot
 sudo -u hissobot python3 -m venv .venv
 sudo -u hissobot .venv/bin/pip install -r requirements.txt
@@ -49,7 +49,7 @@ cd /opt/my-hissobot && sudo -u hissobot git pull && sudo -u hissobot .venv/bin/p
 
 ## APK
 
-APK собирается автоматически при каждом изменении. Скачать последнюю версию: https://github.com/dadamirzayev-source/my-hissobot/releases/tag/apk-latest (файл `MY-HISSOBOT.apk`).
+APK собирается автоматически при каждом изменении. Скачать последнюю версию: https://github.com/dadamirzayev-source/My-Hissobot/releases/tag/apk-latest (файл `MY-HISSOBOT.apk`).
 При первом запуске приложение спрашивает адрес сервера, например `https://hissobot.example.uz`.
 
 ## Как пользоваться
