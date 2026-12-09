@@ -41,6 +41,11 @@ async def lifespan(app: FastAPI):
         from app.bot.bot import ask_login, build, notify_client
 
         bot, dp = build()
+        try:  # имя бота берём у Telegram, чтобы ссылки для клиентов были верными
+            me = await bot.get_me()
+            settings.bot_username = me.username or settings.bot_username
+        except Exception:
+            log.exception("get_me failed")
         app.state.notify_client = lambda op_id: notify_client(bot, op_id)
         if settings.owner_telegram_ids:
             app.state.ask_login = lambda req: ask_login(bot, req)
