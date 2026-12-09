@@ -68,3 +68,29 @@ def test_cancel(web):
     assert r.status_code == 200
     web.post("/ops/1/cancel")
     assert "отменено" in web.get(f"/clients/{cid}").text
+
+
+def test_login_needs_bot_confirmation():
+    from app.services import login_requests
+
+    app = create_app(run_background=False)
+    asked = []
+
+    async def ask(req):
+        asked.append(req)
+
+    app.state.ask_login = ask
+    c = TestClient(app)
+    r = c.post("/login", data={"password": "secret"}, follow_redirects=False)
+    assert r.headers["location"] == "/login/wait"
+    assert c.get("/", follow_redirects=False).status_code == 303  # ещё не вошёл
+    assert c.get("/login/status").json()["status"] == "pending"
+    login_requests.answer(asked[0].id, False)
+    assert c.get("/login/status").json()["status"] == "denied"
+
+    c.post("/login", data={"password": "secret"}, follow_redirects=False)
+    login_requests.answer(asked[1].id, True)
+    assert c.get("/login/status").json()["status"] == "approved"
+    assert c.get("/", follow_redirects=False).status_code == 200
+    # одобрение одноразовое
+    assert login_requests.consume(asked[1].id) is False

@@ -38,10 +38,12 @@ async def lifespan(app: FastAPI):
     tasks = [asyncio.create_task(rate_loop())]
     bot = None
     if settings.bot_token:
-        from app.bot.bot import build, notify_client
+        from app.bot.bot import ask_login, build, notify_client
 
         bot, dp = build()
         app.state.notify_client = lambda op_id: notify_client(bot, op_id)
+        if settings.owner_telegram_ids:
+            app.state.ask_login = lambda req: ask_login(bot, req)
         tasks.append(asyncio.create_task(dp.start_polling(bot, handle_signals=False)))
     else:
         log.warning("BOT_TOKEN не задан: бот не запущен")

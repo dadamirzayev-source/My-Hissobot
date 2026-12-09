@@ -428,6 +428,37 @@ async def cancel_op(cb: CallbackQuery):
             pass
 
 
+# ---------- подтверждение входа в APK ----------
+
+
+async def ask_login(bot: Bot, req) -> None:
+    text = (f"🔐 Кто-то вошёл с паролем в MY HISSOBOT и ждёт вашего разрешения.\n"
+            f"IP: {req.ip}\nУстройство: {req.device or '—'}\n\nРазрешить вход?")
+    kb = ikb([[("✅ Разрешить", f"la:{req.id}"), ("⛔ Запретить", f"ld:{req.id}")]])
+    sent = 0
+    for oid in settings.owner_telegram_ids:
+        try:
+            await bot.send_message(oid, text, reply_markup=kb)
+            sent += 1
+        except Exception:
+            log.warning("login request notify failed")
+    if not sent:
+        raise RuntimeError("no owner reachable")
+
+
+@owner_router.callback_query(F.data.startswith("la:") | F.data.startswith("ld:"))
+async def answer_login(cb: CallbackQuery):
+    from app.services import login_requests
+
+    approve = cb.data.startswith("la:")
+    req = login_requests.answer(cb.data[3:], approve)
+    if req is None:
+        await cb.message.edit_text(cb.message.text + "\n\n⌛ Запрос устарел или уже обработан.")
+    else:
+        await cb.message.edit_text(cb.message.text + ("\n\n✅ Вход разрешён" if approve else "\n\n⛔ Вход запрещён"))
+    await cb.answer()
+
+
 def build() -> tuple[Bot, Dispatcher]:
     bot = Bot(settings.bot_token)
     dp = Dispatcher()

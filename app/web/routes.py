@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -26,7 +26,7 @@ from app.models import (
     OpType,
     Product,
 )
-from app.services import ledger
+from app.services import ledger, login_requests
 from app.services.rates import rate_on, save_rate, update_today
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -96,11 +96,43 @@ def login_form(request: Request):
 
 
 @router.post("/login")
-def login(request: Request, password: str = Form(...)):
-    if settings.owner_password and hmac.compare_digest(password, settings.owner_password):
+async def login(request: Request, password: str = Form(...)):
+    if not (settings.owner_password and hmac.compare_digest(password, settings.owner_password)):
+        return back("/login", err="Неверный пароль")
+    ask = getattr(request.app.state, "ask_login", None)
+    if ask is None:  # бот не настроен: только пароль
         request.session["owner"] = True
         return RedirectResponse("/", status_code=303)
-    return back("/login", err="Неверный пароль")
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0]
+    req = login_requests.create(ip=ip, device=request.headers.get("user-agent", ""))
+    try:
+        await ask(req)
+    except Exception:
+        return back("/login", err="Не удалось отправить запрос в бот")
+    request.session["login_req"] = req.id
+    return RedirectResponse("/login/wait", status_code=303)
+
+
+@router.get("/login/wait", response_class=HTMLResponse)
+def login_wait(request: Request):
+    if not request.session.get("login_req"):
+        return RedirectResponse("/login", status_code=303)
+    return render(request, "login_wait.html")
+
+
+@router.get("/login/status")
+def login_status(request: Request):
+    req_id = request.session.get("login_req")
+    req = login_requests.get(req_id) if req_id else None
+    if req is None:
+        return JSONResponse({"status": "expired"})
+    if req.status == "approved" and login_requests.consume(req_id):
+        request.session.pop("login_req", None)
+        request.session["owner"] = True
+        return JSONResponse({"status": "approved"})
+    if req.status in ("denied", "expired"):
+        request.session.pop("login_req", None)
+    return JSONResponse({"status": req.status})
 
 
 @router.get("/logout")

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:380px;margin:60px auto;text-align:center">
+<h1>Подтвердите вход</h1>
+<p id="st">Откройте Telegram: бот прислал запрос. Нажмите «✅ Разрешить».</p>
+<p class="mute">Запрос действует 3 минуты.</p>
+<p><a href="/login">Отмена</a></p>
+</div>
+<script>
+async function poll(){
+  try{
+    const r=await fetch('/login/status',{cache:'no-store'});const d=await r.json();
+    if(d.status==='approved'){location.href='/';return;}
+    if(d.status==='denied'){document.getElementById('st').textContent='Вход запрещён.';return;}
+    if(d.status==='expired'){location.href='/login?err=Время ожидания вышло';return;}
+  }catch(e){}
+  setTimeout(poll,2000);
+}
+poll();
+</script>
+{% endblock %}

@@ -58,6 +58,8 @@ def env(monkeypatch):
     from aiogram import Dispatcher
     from app.bot.bot import owner_router, router
     dp = Dispatcher()
+    owner_router._parent_router = None
+    router._parent_router = None
     dp.include_router(owner_router)
     dp.include_router(router)
     session = FakeSession()
@@ -124,3 +126,17 @@ async def test_bot_flow(env):
     s.sent.clear()
     await dp.feed_update(bot, msg(CLIENT, "📊 Итого"))
     assert not s.texts()
+
+
+async def test_login_approval_via_bot(env):
+    from app.bot.bot import ask_login
+    from app.services import login_requests
+
+    bot, dp, s, ids = env
+    req = login_requests.create("1.2.3.4", "Android")
+    await ask_login(bot, req)
+    assert any("Разрешить вход" in t for t in s.texts())
+    await dp.feed_update(bot, cb(CLIENT, f"la:{req.id}"))  # чужой не может
+    assert login_requests.get(req.id).status == "pending"
+    await dp.feed_update(bot, cb(OWNER, f"la:{req.id}"))
+    assert login_requests.get(req.id).status == "approved"
