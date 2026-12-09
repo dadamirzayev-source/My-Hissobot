@@ -17,7 +17,7 @@ class Api {
   Api._();
   static final Api i = Api._();
 
-  static const defaultServer = 'http://188.227.106.113:8020';
+  static const defaultServer = 'http://188.227.106.113:8010';
   final _store = const FlutterSecureStorage();
   String server = defaultServer;
   String? token;

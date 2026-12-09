@@ -42,7 +42,7 @@ docker-compose.yml  запуск сервера и базы
 4. Запуск:
    ```bash
    docker compose up -d --build
-   curl http://localhost:8020/api/health    # {"ok":true}
+   curl http://localhost:8010/api/health    # {"ok":true}
    ```
    Миграции базы применяются сами при каждом запуске. Логи: `docker compose logs -f app`.
 
