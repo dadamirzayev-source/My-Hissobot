@@ -5,7 +5,9 @@ After=network.target
 [Service]
 User=hissobot
 WorkingDirectory=/opt/my-hissobot
-ExecStart=/opt/my-hissobot/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --proxy-headers
+Environment=HOST=127.0.0.1
+EnvironmentFile=-/opt/my-hissobot/.env
+ExecStart=/bin/sh -c 'exec /opt/my-hissobot/.venv/bin/uvicorn app.main:app --host "$HOST" --port 8010 --proxy-headers'
 Restart=always
 RestartSec=5
 
