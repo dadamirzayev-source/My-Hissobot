@@ -49,7 +49,7 @@ cd /opt/my-hissobot && sudo -u hissobot git pull && sudo -u hissobot .venv/bin/p
 
 ## APK
 
-APK собирается автоматически в GitHub Actions (вкладка **Actions → APK → последний запуск → Artifacts**).
+APK собирается автоматически при каждом изменении. Скачать последнюю версию: https://github.com/dadamirzayev-source/my-hissobot/releases/tag/apk-latest (файл `MY-HISSOBOT.apk`).
 При первом запуске приложение спрашивает адрес сервера, например `https://hissobot.example.uz`.
 
 ## Как пользоваться
