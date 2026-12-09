@@ -44,12 +44,12 @@ fun AppRoot(app: AppState) {
             if (!app.loggedIn) {
                 LoginScreen()
             } else {
-                val holder = rememberSaveableStateHolder()
                 val screen = app.stack.last()
                 BackHandler(enabled = app.stack.size > 1 || app.tab != 0) {
                     if (app.stack.size > 1) app.back() else app.tab = 0
                 }
-                holder.SaveableStateProvider(screen.toString()) {
+                // key: у каждого экрана своё состояние (поля формы не переносятся)
+                androidx.compose.runtime.key(app.stack.size, screen) {
                     when (screen) {
                         Screen.Home -> HomeScreen()
                         is Screen.Client -> ClientScreen(screen.id)
