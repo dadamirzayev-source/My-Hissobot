@@ -1,0 +1,69 @@
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
+
+
+class LoginIn(BaseModel):
+    password: str
+    device: str = ""
+
+
+class CategoryIn(BaseModel):
+    name: str
+
+
+class ProductIn(BaseModel):
+    name: str | None = None
+    category_id: int | None = None
+    sku: str | None = None
+    unit: str | None = None
+    price: Decimal | None = None
+    currency: str | None = None
+    cost_price: Decimal | None = None
+    description: str | None = None
+    is_active: bool | None = None
+
+
+class StockIn(BaseModel):
+    product_id: int
+    qty: Decimal
+    comment: str | None = None
+
+
+class ClientIn(BaseModel):
+    name: str | None = None
+    phone: str | None = None
+    note: str | None = None
+    archived: bool | None = None
+
+
+class TransferItemIn(BaseModel):
+    product_id: int
+    qty: Decimal
+    price: Decimal | None = None
+
+
+class TransferIn(BaseModel):
+    client_id: int
+    items: list[TransferItemIn] = Field(min_length=1)
+    comment: str | None = None
+
+
+class CommentIn(BaseModel):
+    comment: str | None = None
+
+
+class DecisionIn(BaseModel):
+    approve: bool
+    comment: str | None = None
+
+
+class PaymentIn(BaseModel):
+    amount: Decimal
+    currency: str
+    comment: str | None = None
+
+
+def dt(v: datetime | None) -> str | None:
+    return v.isoformat() if v else None

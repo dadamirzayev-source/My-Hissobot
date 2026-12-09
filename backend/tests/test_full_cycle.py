@@ -1,0 +1,212 @@
+"""Критерий готовности из ТЗ, целиком:
+пригласить клиента → передать товар → клиент подтверждает в боте → частичная оплата →
+частичный возврат → владелец подтверждает → оба видят одинаковые остатки, баланс и историю с комментариями.
+
+Владелец работает через HTTP API (как приложение), клиент и владелец — через настоящие обработчики бота
+(Telegram подменён записывающей сессией).
+"""
+
+import itertools
+from datetime import datetime
+from decimal import Decimal
+
+import pytest
+from aiogram import Bot, Dispatcher
+from aiogram.client.session.base import BaseSession
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.methods import AnswerCallbackQuery, EditMessageReplyMarkup, EditMessageText, SendMessage
+from aiogram.types import CallbackQuery, Chat, Message, Update, User
+
+from hissobot.bot.handlers import make_router
+from hissobot.services import reports
+
+from .conftest import OWNER_TG
+
+CLIENT = 5005
+_ids = itertools.count(1)
+
+
+class FakeSession(BaseSession):
+    """Вместо Telegram: запоминает все запросы бота."""
+
+    def __init__(self):
+        super().__init__()
+        self.sent: list = []
+
+    async def make_request(self, bot, method, timeout=None):
+        self.sent.append(method)
+        if isinstance(method, (SendMessage, EditMessageText)):
+            chat_id = getattr(method, "chat_id", None) or 0
+            return Message(message_id=next(_ids), date=datetime.now(), chat=Chat(id=chat_id, type="private"),
+                           text=method.text)
+        if isinstance(method, (AnswerCallbackQuery, EditMessageReplyMarkup)):
+            return True
+        return True
+
+    async def close(self):
+        pass
+
+    async def stream_content(self, *a, **kw):  # pragma: no cover
+        yield b""
+
+    def texts(self, chat_id=None) -> list[str]:
+        return [m.text for m in self.sent if isinstance(m, (SendMessage, EditMessageText))
+                and (chat_id is None or m.chat_id == chat_id)]
+
+    def buttons(self) -> list[str]:
+        out = []
+        for m in self.sent:
+            markup = getattr(m, "reply_markup", None)
+            for row in getattr(markup, "inline_keyboard", None) or []:
+                out += [b.callback_data for b in row]
+        return out
+
+
+class TgUser:
+    def __init__(self, dp, bot, tg_id):
+        self.dp, self.bot, self.id = dp, bot, tg_id
+        self.user = User(id=tg_id, is_bot=False, first_name=f"u{tg_id}")
+        self.chat = Chat(id=tg_id, type="private")
+
+    def _msg(self, text):
+        return Message(message_id=next(_ids), date=datetime.now(), chat=self.chat, from_user=self.user, text=text)
+
+    async def say(self, text):
+        await self.dp.feed_update(self.bot, Update(update_id=next(_ids), message=self._msg(text)))
+
+    async def press(self, data):
+        cb = CallbackQuery(id=str(next(_ids)), from_user=self.user, chat_instance="x", data=data,
+                           message=Message(message_id=next(_ids), date=datetime.now(), chat=self.chat,
+                                           from_user=User(id=1, is_bot=True, first_name="bot"), text="..."))
+        await self.dp.feed_update(self.bot, Update(update_id=next(_ids), callback_query=cb))
+
+
+@pytest.fixture
+def tg(notifier):
+    session = FakeSession()
+    bot = Bot("42:TEST", session=session)
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(make_router(notifier))
+    return session, (lambda tg_id: TgUser(dp, bot, tg_id))
+
+
+async def test_full_cycle(api, db, tg, notifier):
+    session, user = tg
+    client_tg, owner_tg = user(CLIENT), user(OWNER_TG)
+
+    # Владелец в приложении: каталог, склад, клиент, приглашение
+    cat = api.post("/api/categories", json={"name": "Посуда"}).json()
+    cup = api.post("/api/products", json={"name": "Чашка", "price": "10", "currency": "USD",
+                                          "category_id": cat["id"]}).json()
+    assert api.post("/api/stock/restock", json={"product_id": cup["id"], "qty": "50",
+                                                "comment": "Партия из Китая"}).status_code == 200
+    cl = api.post("/api/clients", json={"name": "Азиз", "phone": "+998900000000"}).json()
+    inv = api.post(f"/api/clients/{cl['id']}/invite").json()
+
+    # Клиент открывает ссылку-приглашение
+    await client_tg.say(f"/start inv_{inv['token']}")
+    assert "Вы подключены" in session.texts(CLIENT)[-1]
+    assert api.get(f"/api/clients/{cl['id']}").json()["client"]["telegram_linked"] is True
+
+    # Передача 5 шт; до подтверждения долг 0
+    tr = api.post("/api/transfers", json={"client_id": cl["id"], "comment": "Отдал лично",
+                                          "items": [{"product_id": cup["id"], "qty": "5"}]}).json()
+    assert ("transfer_created", tr["id"]) in notifier.events
+    assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "0.00"
+
+    # Клиент подтверждает в боте с комментарием
+    await client_tg.press(f"t:ok:{tr['id']}")
+    await client_tg.say("Получил 5 чашек")
+    assert "Получение подтверждено" in session.texts(CLIENT)[-1]
+    assert ("transfer_decided", tr["id"]) in notifier.events
+    # повторное нажатие той же кнопки ничего не дублирует
+    await client_tg.press(f"t:ok:{tr['id']}")
+    await client_tg.press("skip")
+    assert "уже обработана" in session.texts(CLIENT)[-1]
+    assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "50.00"
+
+    # Частичная оплата: клиент сообщает в боте, владелец подтверждает в приложении
+    await client_tg.say("💵 Я оплатил")
+    await client_tg.press("pc:USD")
+    await client_tg.say("20")
+    await client_tg.say("Перевёл на карту")
+    pay = api.get("/api/requests").json()
+    assert len(pay) == 1 and pay[0]["type"] == "payment" and pay[0]["client_comment"] == "Перевёл на карту"
+    assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "50.00"  # ещё не подтверждено
+    res = api.post(f"/api/payments/{pay[0]['id']}/decision", json={"approve": True, "comment": "Деньги пришли"})
+    assert res.json()["changed"] is True
+
+    # Цена в каталоге меняется — возврат всё равно по исходной цене
+    api.patch(f"/api/products/{cup['id']}", json={"price": "12.50"})
+
+    # Частичный возврат: клиент в боте, владелец подтверждает в боте
+    await client_tg.say("↩️ Вернуть товар")
+    ti = next(b for b in session.buttons() if b.startswith("ri:"))
+    await client_tg.press(ti)
+    await client_tg.say("9")  # больше полученного — нельзя
+    await client_tg.say("2")
+    await client_tg.say("Две лишние")
+    assert "Заявка на возврат" in session.texts(CLIENT)[-1]
+    ret = [x for x in api.get("/api/requests").json() if x["type"] == "return"][0]
+    assert ret["items"][0]["unit_price"] == "10.00"
+    await owner_tg.press(f"r:ok:{ret['id']}")
+    await owner_tg.say("Принял, всё целое")
+    assert "возврат" in session.texts(OWNER_TG)[-1] and "принят" in session.texts(OWNER_TG)[-1]
+
+    # Итог: долг 50 − 20 − 2×10 = 10; на руках 3; склад 47
+    card = api.get(f"/api/clients/{cl['id']}").json()
+    assert card["balance"] == {"USD": "10.00", "UZS": "0.00"}
+    assert [(h["on_hand"], h["unit_price"]) for h in card["holdings"]] == [("3.000", "10.00")]
+    stock_row = next(p for p in api.get("/api/stock").json() if p["id"] == cup["id"])
+    assert (stock_row["stock"], stock_row["at_clients"]) == ("47.000", "3.000")
+
+    # Клиент в боте видит те же цифры
+    await client_tg.say("💰 Баланс")
+    text = session.texts(CLIENT)[-1]
+    assert "долг $10,00" in text and "Чашка — 3 шт по $10,00" in text
+    # и ту же историю с обоими комментариями
+    await client_tg.say("📜 История")
+    hist = session.texts(CLIENT)[-1]
+    for c in ("Отдал лично", "Получил 5 чашек", "Перевёл на карту", "Деньги пришли", "Две лишние",
+              "Принял, всё целое"):
+        assert c in hist
+        assert c in [e["comment"] for e in card["history"]]
+
+    # Один источник: отчёт владельца и отчёт клиента — одна функция
+    rep = reports.client_report(db, cl["id"])
+    assert rep["balance"]["USD"] == Decimal("10.00")
+
+
+async def test_owner_login_confirmed_in_bot(api, db, tg, notifier, owner):
+    session, user = tg
+    anon = api.__class__(api.app)
+    assert anon.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+    r = anon.post("/api/auth/login", json={"password": "secret", "device": "Pixel 8"}).json()
+    assert r["status"] == "pending" and ("login_requested", r["request_id"]) in notifier.events
+    assert anon.get(f"/api/auth/login/{r['request_id']}").json() == {"status": "pending", "token": None}
+
+    await user(9999).press(f"lg:ok:{r['request_id']}")  # чужой не может разрешить
+    assert anon.get(f"/api/auth/login/{r['request_id']}").json()["status"] == "pending"
+
+    await user(OWNER_TG).press(f"lg:ok:{r['request_id']}")
+    st = anon.get(f"/api/auth/login/{r['request_id']}").json()
+    assert st["status"] == "approved" and st["token"]
+    assert anon.get(f"/api/auth/login/{r['request_id']}").json()["token"] is None  # токен выдаётся один раз
+    me = anon.get("/api/me", headers={"Authorization": f"Bearer {st['token']}"})
+    assert me.status_code == 200 and me.json()["telegram_id"] == OWNER_TG
+
+
+async def test_stranger_and_client_cannot_use_owner_buttons(api, db, tg, setup):
+    session, user = tg
+    from hissobot.services import payments
+
+    p = payments.create_request(db, setup["a"], "5", "USD")
+    stranger = user(7777)
+    await stranger.say("/start")
+    assert "ссылку-приглашение" in session.texts(7777)[-1]
+    await user(2001).press(f"p:ok:{p.id}")  # клиент пытается сам подтвердить свою оплату
+    await user(2001).press("skip")
+    db.expire_all()
+    assert payments.get(db, p.id).status == "pending"
+    await user(2002).say("💰 Баланс")  # другой клиент видит только своё
+    assert "Бобур" in session.texts(2002)[-1] and "Азиз" not in session.texts(2002)[-1]

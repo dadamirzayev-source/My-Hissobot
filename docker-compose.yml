@@ -1,0 +1,36 @@
+# Запуск: docker compose up -d --build
+# Настройки — в файле .env рядом (образец: .env.example)
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hissobot
+      POSTGRES_USER: hissobot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Заполните POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hissobot -d hissobot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://hissobot:${POSTGRES_PASSWORD}@db:5432/hissobot
+      MEDIA_DIR: /app/media
+    ports:
+      - "${APP_PORT:-8020}:8000"
+    volumes:
+      - media:/app/media
+
+volumes:
+  pgdata:
+  media:

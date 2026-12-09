@@ -1,0 +1,290 @@
+"""HTTP API для приложения владельца. Все маршруты, кроме входа, требуют токен владельца."""
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, Request, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from hissobot.api import schemas as sc
+from hissobot.api import serialize as js
+from hissobot.db import get_db
+from hissobot.errors import DomainError
+from hissobot.models import Client, Owner, PaymentRequest, ReturnRequest, Transfer
+from hissobot.services import (
+    auth,
+    catalog,
+    clients,
+    ledger,
+    payments,
+    rates,
+    reports,
+    returns,
+    stock,
+    transfers,
+)
+from hissobot.services.notify import Notifier
+
+
+def notifier(request: Request) -> Notifier:
+    return getattr(request.app.state, "notifier", None) or Notifier()
+
+
+def _token(authorization: str | None) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return ""
+
+
+def current_owner(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> Owner:
+    owner = auth.owner_by_token(db, _token(authorization))
+    if owner is None:
+        raise DomainError("Нужно войти заново", 401)
+    return owner
+
+
+public = APIRouter(prefix="/api")
+api = APIRouter(prefix="/api", dependencies=[Depends(current_owner)])
+
+
+# ---------- вход ----------
+
+@public.get("/health")
+def health():
+    return {"ok": True}
+
+
+@public.post("/auth/login")
+def login(body: sc.LoginIn, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else ""
+    req = auth.start_login(db, body.password, body.device, ip)
+    if req.status == "pending":
+        bg.add_task(notifier(request).login_requested, req.id)
+    return {"request_id": req.id, "status": req.status,
+            "message": "Подтвердите вход в Telegram-боте" if req.status == "pending" else None}
+
+
+@public.get("/auth/login/{request_id}")
+def login_status(request_id: str, db: Session = Depends(get_db)):
+    status, token = auth.poll_login(db, request_id)
+    return {"status": status, "token": token}
+
+
+@api.post("/auth/logout")
+def logout(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    auth.logout(db, _token(authorization))
+    return {"ok": True}
+
+
+@api.get("/me")
+def me(owner: Owner = Depends(current_owner)):
+    return {"id": owner.id, "name": owner.name, "telegram_id": owner.telegram_id}
+
+
+@api.get("/dashboard")
+def dashboard(db: Session = Depends(get_db)):
+    balances = ledger.all_balances(db)
+    debt = {"USD": 0, "UZS": 0}
+    prepaid = {"USD": 0, "UZS": 0}
+    for b in balances.values():
+        for cur, v in b.items():
+            if v > 0:
+                debt[cur] += v
+            elif v < 0:
+                prepaid[cur] += -v
+    rate = rates.latest(db)
+    count = lambda model: db.scalar(select(func.count()).select_from(model).where(model.status == "pending"))  # noqa: E731
+    return {
+        "debt": js.money_map(debt), "prepaid": js.money_map(prepaid),
+        "pending_payments": count(PaymentRequest), "pending_returns": count(ReturnRequest),
+        "pending_transfers": count(Transfer),
+        "rate": {"usd_uzs": js.m(rate.usd_uzs), "date": rate.on_date.isoformat()} if rate else None,
+    }
+
+
+# ---------- каталог ----------
+
+@api.get("/categories")
+def categories(db: Session = Depends(get_db)):
+    return [{"id": c.id, "name": c.name} for c in catalog.list_categories(db)]
+
+
+@api.post("/categories")
+def create_category(body: sc.CategoryIn, db: Session = Depends(get_db)):
+    c = catalog.save_category(db, body.name)
+    return {"id": c.id, "name": c.name}
+
+
+@api.patch("/categories/{category_id}")
+def edit_category(category_id: int, body: sc.CategoryIn, db: Session = Depends(get_db)):
+    c = catalog.save_category(db, body.name, category_id)
+    return {"id": c.id, "name": c.name}
+
+
+@api.delete("/categories/{category_id}")
+def delete_category(category_id: int, db: Session = Depends(get_db)):
+    catalog.delete_category(db, category_id)
+    return {"ok": True}
+
+
+@api.get("/products")
+def products(q: str | None = None, category_id: int | None = None, all: bool = False, db: Session = Depends(get_db)):
+    st = {r["product"].id: r for r in stock.stock_rows(db, include_inactive=all)}
+    return [js.product(p, st.get(p.id)) for p in catalog.list_products(db, q, category_id, include_inactive=all)]
+
+
+@api.post("/products")
+def create_product(body: sc.ProductIn, db: Session = Depends(get_db)):
+    return js.product(catalog.save_product(db, body.model_dump()))
+
+
+@api.get("/products/{product_id}")
+def product(product_id: int, db: Session = Depends(get_db)):
+    p = catalog.get_product(db, product_id)
+    st = {r["product"].id: r for r in stock.stock_rows(db, include_inactive=True)}
+    return js.product(p, st.get(p.id))
+
+
+@api.patch("/products/{product_id}")
+def edit_product(product_id: int, body: sc.ProductIn, db: Session = Depends(get_db)):
+    return js.product(catalog.save_product(db, body.model_dump(exclude_unset=True), product_id))
+
+
+@api.post("/products/{product_id}/photo")
+async def upload_photo(product_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    content = await file.read()
+    return js.product(catalog.save_photo(db, product_id, content, file.content_type or ""))
+
+
+# ---------- склад ----------
+
+@api.get("/stock")
+def stock_list(db: Session = Depends(get_db)):
+    return [js.product(r["product"], r) for r in stock.stock_rows(db)]
+
+
+@api.post("/stock/restock")
+def restock(body: sc.StockIn, db: Session = Depends(get_db)):
+    mv = stock.restock(db, body.product_id, body.qty, body.comment)
+    return js.movement(mv)
+
+
+@api.post("/stock/adjust")
+def adjust(body: sc.StockIn, db: Session = Depends(get_db)):
+    return js.movement(stock.adjust(db, body.product_id, body.qty, body.comment))
+
+
+@api.get("/stock/movements")
+def movements(product_id: int | None = None, db: Session = Depends(get_db)):
+    return [js.movement(mv) for mv in stock.movements(db, product_id)]
+
+
+# ---------- клиенты ----------
+
+@api.get("/clients")
+def client_list(archived: bool = False, db: Session = Depends(get_db)):
+    balances = ledger.all_balances(db)
+    zero = {"USD": 0, "UZS": 0}
+    return [js.client(c, balances.get(c.id, zero)) for c in clients.list_clients(db, archived)]
+
+
+@api.post("/clients")
+def create_client(body: sc.ClientIn, db: Session = Depends(get_db)):
+    return js.client(clients.create_client(db, body.name or "", body.phone, body.note))
+
+
+@api.get("/clients/{client_id}")
+def client_card(client_id: int, db: Session = Depends(get_db)):
+    c = clients.get_client(db, client_id)
+    rep = reports.client_report(db, client_id)
+    return {"client": js.client(c), **js.report(rep)}
+
+
+@api.patch("/clients/{client_id}")
+def edit_client(client_id: int, body: sc.ClientIn, db: Session = Depends(get_db)):
+    return js.client(clients.update_client(db, client_id, **body.model_dump(exclude_unset=True)))
+
+
+@api.post("/clients/{client_id}/invite")
+def invite(client_id: int, db: Session = Depends(get_db)):
+    inv = clients.create_invite(db, client_id)
+    return {"token": inv.token, "link": clients.invite_link(inv), "expires_at": js.dt(inv.expires_at)}
+
+
+@api.post("/clients/{client_id}/unlink")
+def unlink(client_id: int, db: Session = Depends(get_db)):
+    return js.client(clients.unlink_telegram(db, client_id))
+
+
+@api.post("/clients/{client_id}/payments")
+def record_payment(client_id: int, body: sc.PaymentIn, request: Request, bg: BackgroundTasks,
+                   db: Session = Depends(get_db)):
+    p = payments.owner_record(db, client_id, body.amount, body.currency, body.comment)
+    bg.add_task(notifier(request).payment_decided, p.id)
+    return js.payment(p)
+
+
+# ---------- передачи ----------
+
+def _names(db: Session) -> dict[int, str]:
+    return dict(db.execute(select(Client.id, Client.name)).all())
+
+
+@api.post("/transfers")
+def create_transfer(body: sc.TransferIn, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db)):
+    t = transfers.create_transfer(db, body.client_id, [i.model_dump() for i in body.items], body.comment)
+    bg.add_task(notifier(request).transfer_created, t.id)
+    return js.transfer(t, clients.get_client(db, t.client_id).name)
+
+
+@api.get("/transfers")
+def transfer_list(status: str | None = None, client_id: int | None = None, db: Session = Depends(get_db)):
+    names = _names(db)
+    return [js.transfer(t, names.get(t.client_id)) for t in transfers.list_transfers(db, client_id, status)]
+
+
+@api.get("/transfers/{transfer_id}")
+def transfer_detail(transfer_id: int, db: Session = Depends(get_db)):
+    t = transfers.get_transfer(db, transfer_id)
+    return js.transfer(t, _names(db).get(t.client_id))
+
+
+@api.post("/transfers/{transfer_id}/cancel")
+def cancel_transfer(transfer_id: int, body: sc.CommentIn, request: Request, bg: BackgroundTasks,
+                    db: Session = Depends(get_db)):
+    d = transfers.cancel_transfer(db, transfer_id, body.comment)
+    if d.changed:
+        bg.add_task(notifier(request).transfer_cancelled, transfer_id)
+    t = transfers.get_transfer(db, transfer_id)
+    return {"changed": d.changed, "transfer": js.transfer(t, _names(db).get(t.client_id))}
+
+
+# ---------- заявки на оплату и возврат ----------
+
+@api.get("/requests")
+def request_list(status: str | None = "pending", client_id: int | None = None, db: Session = Depends(get_db)):
+    names = _names(db)
+    items = [js.payment(p, names.get(p.client_id)) for p in payments.list_requests(db, status, client_id)]
+    items += [js.return_request(r, names.get(r.client_id)) for r in returns.list_requests(db, status, client_id)]
+    items.sort(key=lambda x: x["created_at"] or "", reverse=True)
+    return items
+
+
+@api.post("/payments/{payment_id}/decision")
+def decide_payment(payment_id: int, body: sc.DecisionIn, request: Request, bg: BackgroundTasks,
+                   db: Session = Depends(get_db)):
+    d = payments.owner_decide(db, payment_id, body.approve, body.comment)
+    if d.changed:
+        bg.add_task(notifier(request).payment_decided, payment_id)
+    p = payments.get(db, payment_id)
+    return {"changed": d.changed, "request": js.payment(p, _names(db).get(p.client_id)),
+            "message": None if d.changed else "Заявка уже обработана"}
+
+
+@api.post("/returns/{return_id}/decision")
+def decide_return(return_id: int, body: sc.DecisionIn, request: Request, bg: BackgroundTasks,
+                  db: Session = Depends(get_db)):
+    d = returns.owner_decide(db, return_id, body.approve, body.comment)
+    if d.changed:
+        bg.add_task(notifier(request).return_decided, return_id)
+    r = returns.get(db, return_id)
+    return {"changed": d.changed, "request": js.return_request(r, _names(db).get(r.client_id)),
+            "message": None if d.changed else "Заявка уже обработана"}

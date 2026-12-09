@@ -1,69 +1,118 @@
-# MY HISSOBOT
+# MY HISSOBOT 2.0
 
-Учёт товара и долгов клиентов в долларах и сумах.
+Учёт товара, который владелец передаёт клиентам, и их оплат и возвратов. Долг ведётся отдельно в USD и в сумах.
 
-- **Telegram-бот**: меню владельца (клиенты, «дал товар», «получил деньги/товар», итоги, курс) и меню клиента (свой долг, история, подтверждение получения товара).
-- **APK для Android** и **веб-программа**: клиенты, категории и товары, партии из Китая (закупка, карго, себестоимость, маржа), прибыль, курс.
-- **Курс ЦБ Узбекистана** загружается автоматически каждые 3 часа, можно задать вручную.
-- Долг клиента ведётся **отдельно в USD и отдельно в сумах**. Каждая операция хранит курс ЦБ на свой день.
+- **Приложение владельца** (Flutter, Android): каталог с фото и ценами, склад с журналом, клиенты и приглашения,
+  карточка клиента (товары на руках, долг, история), передача товара, обработка заявок на оплату и возврат.
+- **Telegram-бот**: владельцу приходят заявки на оплату и возврат, он подтверждает или отклоняет их с комментарием.
+  Клиент подключается по одноразовой ссылке, подтверждает получение товара, сообщает об оплате и возврате,
+  видит свой баланс, товары на руках и историю.
+- **Сервер** (FastAPI + PostgreSQL) — единственный источник данных и правил. Бот работает в том же процессе.
 
-Бот, веб и APK работают с одной базой данных на вашем сервере.
+План, схема данных, формулы и допущения: [docs/PLAN.md](docs/PLAN.md).
 
-## Установка на сервер (Ubuntu)
+## Структура
 
-```bash
-sudo apt update && sudo apt install -y python3-venv git nginx
-sudo useradd -r -m -d /opt/my-hissobot hissobot
-sudo -u hissobot git clone https://github.com/dadamirzayev-source/My-Hissobot /opt/my-hissobot
-cd /opt/my-hissobot
-sudo -u hissobot python3 -m venv .venv
-sudo -u hissobot .venv/bin/pip install -r requirements.txt
-sudo -u hissobot cp .env.example .env
-sudo -u hissobot nano .env      # заполните BOT_TOKEN, BOT_USERNAME, OWNER_TELEGRAM_IDS, OWNER_PASSWORD, SECRET_KEY
-sudo cp deploy/hissobot.service /etc/systemd/system/
-sudo systemctl enable --now hissobot
-sudo journalctl -u hissobot -f  # лог
+```
+backend/            сервер: API + бот (Python)
+  hissobot/
+    models.py       таблицы
+    services/       бизнес-правила: stock, transfers, payments, returns, holdings, ledger, clients, catalog, auth
+    api/            HTTP API для приложения
+    bot/            Telegram-бот (aiogram 3)
+  alembic/          миграции базы
+  tests/            тесты (на PostgreSQL)
+owner_app/          приложение владельца (Flutter)
+docker-compose.yml  запуск сервера и базы
+.env.example        образец настроек (без настоящих ключей)
 ```
 
-`SECRET_KEY` можно получить командой `python3 -c "import secrets; print(secrets.token_hex(32))"`.
-Свой Telegram ID можно узнать у бота @userinfobot.
+Старая первая версия (`app/`, `android/`) пока лежит в репозитории, чтобы не сломать работающий сервер.
+Её удалим после перехода на новую.
 
-### Адрес для APK и веба
+## Запуск (Docker Compose)
 
-С доменом (рекомендуется, нужен для HTTPS):
+1. Создайте бота у [@BotFather](https://t.me/BotFather) и скопируйте токен.
+2. Узнайте свой Telegram ID у [@userinfobot](https://t.me/userinfobot).
+3. Настройки:
+   ```bash
+   cp .env.example .env
+   nano .env   # POSTGRES_PASSWORD, BOT_TOKEN, OWNER_TELEGRAM_IDS, OWNER_PASSWORD, PUBLIC_URL
+   ```
+4. Запуск:
+   ```bash
+   docker compose up -d --build
+   curl http://localhost:8020/api/health    # {"ok":true}
+   ```
+   Миграции базы применяются сами при каждом запуске. Логи: `docker compose logs -f app`.
+
+## Первый владелец
+
+Владелец создаётся автоматически при запуске из `.env`:
+- `OWNER_TELEGRAM_IDS` — ваш Telegram ID (можно несколько через запятую);
+- `OWNER_PASSWORD` — пароль для приложения.
+
+Сменить пароль: поменяйте `OWNER_PASSWORD` в `.env` и выполните `docker compose up -d`.
+Или командой: `docker compose exec app python -m hissobot.cli set-owner <telegram_id> <пароль>`.
+
+Вход в приложение: адрес сервера + пароль → в боте приходит «Вход в приложение» → нажмите «✅ Разрешить».
+Дальше приложение открывается отпечатком пальца или PIN-кодом.
+Откройте бота и нажмите /start хотя бы один раз, иначе Telegram не даст боту написать вам.
+
+## Подключение тестового клиента
+
+1. В приложении: «Клиенты» → «+» → имя → в карточке клиента «Пригласить в Telegram».
+   (Без приложения: `docker compose exec app python -m hissobot.cli invite <id клиента>`.)
+2. Отправьте ссылку клиенту (для теста — откройте её со второго Telegram-аккаунта).
+   Ссылка одноразовая, действует 7 дней и привязывает клиента к первому Telegram, который её открыл.
+3. В приложении «Склад» → пополните товар → «Передать товар» клиенту.
+4. Клиенту приходит сообщение «Новая передача» → «✅ Получил» → комментарий.
+5. Клиент: «💵 Я оплатил» или «↩️ Вернуть товар» → владельцу в бот приходит заявка → «Подтвердить»/«Отклонить» с комментарием.
+6. Баланс, товары на руках и историю с комментариями видно и в карточке клиента в приложении, и у клиента в боте («💰 Баланс», «📜 История»).
+
+## Как считаются цифры
+
+- **Склад** = сумма журнала склада (пополнения +, подтверждённые передачи −, принятые возвраты +, корректировки ±).
+  Передача, которая ждёт подтверждения клиента, только резервирует товар.
+- **На руках у клиента** = получено по подтверждённым передачам − принятые возвраты (по каждой строке передачи).
+- **Баланс** (отдельно USD и UZS) = подтверждённые передачи − подтверждённые оплаты − принятые возвраты
+  по исходной цене строки передачи. Больше нуля — долг, меньше нуля — переплата (аванс).
+- Ни одна заявка не меняет склад и баланс до подтверждения. Повторное подтверждение ничего не дублирует.
+
+## Тесты
+
+Нужен PostgreSQL. База для тестов полностью очищается.
 
 ```bash
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/hissobot   # впишите свой домен
-sudo ln -s /etc/nginx/sites-available/hissobot /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-sudo apt install -y certbot python3-certbot-nginx && sudo certbot --nginx -d ВАШ_ДОМЕН
-```
-
-После этого в `.env` укажите `PUBLIC_URL=https://ВАШ_ДОМЕН` и перезапустите: `sudo systemctl restart hissobot`.
-
-### Обновление
-
-```bash
-cd /opt/my-hissobot && sudo -u hissobot git pull && sudo -u hissobot .venv/bin/pip install -r requirements.txt && sudo systemctl restart hissobot
-```
-
-## APK
-
-APK собирается автоматически при каждом изменении. Скачать последнюю версию: https://github.com/dadamirzayev-source/My-Hissobot/releases/tag/apk-latest (файл `MY-HISSOBOT.apk`).
-При первом запуске приложение спрашивает адрес сервера, например `https://hissobot.example.uz`.
-
-## Как пользоваться
-
-1. В вебе или APK: создайте категории и товары, затем клиентов.
-2. На странице клиента есть ссылка для бота: отправьте её клиенту. Клиент открывает её и подключается.
-3. Операции вносите в боте (👥 Клиенты → клиент → «Дал товар» / «Получил деньги» / «Получил товар») или в APK.
-4. Когда вы даёте товар, клиент получает сообщение и нажимает «✅ Получил» или «❌ Не согласен».
-5. Закрытая часть (партии, карго, прибыль) есть только в APK/вебе и видна только вам.
-
-## Разработка
-
-```bash
-pip install -r requirements.txt pytest pytest-asyncio
+cd backend
+pip install -r requirements-dev.txt
+export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/hissobot_test
 python -m pytest -q
-uvicorn app.main:app --reload
 ```
+
+Что проверяется: заявка не меняет баланс до подтверждения; повторное подтверждение не дублирует запись;
+частичный возврат по исходной цене после изменения цены в каталоге; нельзя вернуть больше полученного;
+клиент не видит чужие данные; оба комментария сохраняются в истории; полный цикл через API и бота.
+
+## API (кратко)
+
+Все запросы, кроме входа, с заголовком `Authorization: Bearer <токен>`. Деньги и количество — строками.
+
+| Метод | Путь | Что делает |
+| --- | --- | --- |
+| POST | /api/auth/login | пароль → запрос подтверждения в боте |
+| GET | /api/auth/login/{id} | статус входа, токен после «Разрешить» |
+| GET | /api/dashboard | общий долг, переплаты, число заявок, курс ЦБ |
+| GET/POST/PATCH | /api/categories, /api/products | каталог |
+| POST | /api/products/{id}/photo | фото товара (JPG/PNG/WEBP) |
+| GET | /api/stock | остаток, резерв, доступно, у клиентов |
+| POST | /api/stock/restock, /api/stock/adjust | пополнение, корректировка (с записью в журнал) |
+| GET | /api/stock/movements | журнал склада |
+| GET/POST/PATCH | /api/clients | клиенты |
+| GET | /api/clients/{id} | карточка: баланс, товары на руках, ожидающие заявки, история |
+| POST | /api/clients/{id}/invite | одноразовая ссылка-приглашение |
+| POST | /api/clients/{id}/payments | владелец записывает полученные деньги |
+| POST | /api/transfers | передать товар клиенту |
+| POST | /api/transfers/{id}/cancel | отменить, пока клиент не подтвердил |
+| GET | /api/requests | заявки на оплату и возврат |
+| POST | /api/payments/{id}/decision, /api/returns/{id}/decision | подтвердить или отклонить с комментарием |

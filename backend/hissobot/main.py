@@ -1,0 +1,87 @@
+"""Одно серверное приложение: API + Telegram-бот + курс ЦБ.
+
+Запуск: uvicorn hissobot.main:app --host 0.0.0.0 --port 8000
+"""
+
+import asyncio
+import contextlib
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from hissobot.api.routes import api, public
+from hissobot.config import settings
+from hissobot.db import SessionLocal
+from hissobot.errors import DomainError
+from hissobot.services import auth, rates
+from hissobot.services.notify import Notifier
+
+log = logging.getLogger("hissobot")
+
+
+def _update_rate():
+    with SessionLocal() as db:
+        rates.fetch_and_save(db)
+
+
+async def rate_loop():
+    while True:
+        await asyncio.to_thread(_update_rate)
+        await asyncio.sleep(3 * 60 * 60)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logging.basicConfig(level=logging.INFO)
+    with SessionLocal() as db:
+        auth.bootstrap_owners(db)
+    tasks = []
+    bot = None
+    if settings.rates_enabled:
+        tasks.append(asyncio.create_task(rate_loop()))
+    if settings.bot_token:
+        from hissobot.bot.handlers import build
+
+        bot, dp, app.state.notifier = build(settings.bot_token)
+        try:
+            me = await bot.get_me()
+            settings.bot_username = me.username or settings.bot_username
+        except Exception:
+            log.exception("Не удалось связаться с Telegram")
+        tasks.append(asyncio.create_task(dp.start_polling(bot, handle_signals=False)))
+    else:
+        log.warning("BOT_TOKEN не задан — бот не запущен")
+    yield
+    for t in tasks:
+        t.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await t
+    if bot:
+        await bot.session.close()
+
+
+def create_app(with_lifespan: bool = True) -> FastAPI:
+    app = FastAPI(title="MY HISSOBOT API", version="2.0", lifespan=lifespan if with_lifespan else None)
+    app.state.notifier = Notifier()
+
+    @app.exception_handler(DomainError)
+    async def domain_error(request: Request, exc: DomainError):
+        return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        return JSONResponse({"detail": "Проверьте введённые данные", "errors": exc.errors()}, status_code=422)
+
+    app.include_router(public)
+    app.include_router(api)
+    os.makedirs(settings.media_dir, exist_ok=True)
+    app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
+    return app
+
+
+app = create_app()
