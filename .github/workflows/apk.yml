@@ -38,3 +38,11 @@ jobs:
           prerelease: false
           make_latest: true
           files: android/app/build/outputs/apk/debug/MY-HISSOBOT.apk
+      - name: Commit APK to repo (server serves it at /app.apk)
+        run: |
+          mkdir -p apk
+          cp android/app/build/outputs/apk/debug/MY-HISSOBOT.apk apk/MY-HISSOBOT.apk
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add apk/MY-HISSOBOT.apk
+          git diff --cached --quiet || (git commit -m "APK: новая сборка [skip ci]" && git push)

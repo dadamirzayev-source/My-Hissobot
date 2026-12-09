@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -85,6 +85,19 @@ def render(request: Request, name: str, **ctx):
     ctx.setdefault("msg", request.query_params.get("msg"))
     ctx.setdefault("err", request.query_params.get("err"))
     return templates.TemplateResponse(request, name, ctx)
+
+
+# ---------- APK ----------
+
+APK_PATH = Path(__file__).resolve().parents[2] / "apk" / "MY-HISSOBOT.apk"
+
+
+@router.get("/app.apk")
+def download_apk():
+    if not APK_PATH.exists():
+        raise HTTPException(404, "APK ещё не собран")
+    return FileResponse(APK_PATH, media_type="application/vnd.android.package-archive",
+                        filename="MY-HISSOBOT.apk")
 
 
 # ---------- вход ----------
