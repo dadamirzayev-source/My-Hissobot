@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}MY HISSOBOT{% endblock %}</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e5e7eb;--acc:#1f6feb;--red:#c62828;--green:#2e7d32}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#1d2330;color:#fff;padding:10px 16px;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+header a{color:#cfd6e4;text-decoration:none}header a:hover{color:#fff}header b{color:#fff;margin-right:8px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+h1{font-size:22px;margin:0 0 12px}h2{font-size:17px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:13px}td.n,th.n{text-align:right;white-space:nowrap}
+.pos{color:var(--red)}.neg{color:var(--green)}.mute{color:var(--mute);font-size:13px}
+form.row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:3px}
+input,select,textarea{font:inherit;padding:7px 9px;border:1px solid #cbd2dc;border-radius:7px;background:#fff;min-width:0}
+button{font:inherit;padding:8px 14px;border:0;border-radius:7px;background:var(--acc);color:#fff;cursor:pointer}
+button.ghost{background:none;color:var(--mute);padding:2px 6px;border:1px solid var(--line)}
+.flash{padding:10px 14px;border-radius:8px;margin-bottom:12px}.ok{background:#e8f5e9}.bad{background:#fdecea}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;background:#eef1f5}
+.tag.pending{background:#fff4d6}.tag.disputed{background:#fdecea}.tag.cancelled{background:#eee;text-decoration:line-through}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.big{font-size:22px;font-weight:600}
+tr.cancelled td{color:#9aa1ab;text-decoration:line-through}
+@media(max-width:640px){.hide-sm{display:none}}
+</style>
+</head>
+<body>
+{% if request.session.get('owner') %}
+<header><b>MY HISSOBOT</b>
+<a href="/">Клиенты</a><a href="/catalog">Товары</a><a href="/batches">Партии</a><a href="/profit">Прибыль</a><a href="/rates">Курс</a>
+<a href="/logout" style="margin-left:auto">Выйти</a></header>
+{% endif %}
+<main>
+{% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+{% if err %}<div class="flash bad">{{ err }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

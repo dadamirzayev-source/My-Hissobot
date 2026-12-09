@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_money.html" import debt %}
+{% block content %}
+<div class="grid">
+<div class="card"><div class="mute">Клиенты должны мне, USD</div><div class="big">{{ debt(total.usd, 'USD') }}</div></div>
+<div class="card"><div class="mute">Клиенты должны мне, сум</div><div class="big">{{ debt(total.uzs, 'UZS') }}</div></div>
+<div class="card"><div class="mute">Курс ЦБ сегодня</div><div class="big">{{ fmt(rate, 'UZS') if rate else 'нет' }}</div></div>
+</div>
+
+{% if attention %}
+<div class="card"><h2>Клиент не согласен</h2>
+<table>{% for op in attention %}<tr><td><a href="/clients/{{ op.client_id }}">{{ op.client.name }}</a></td>
+<td>{{ op.op_date.strftime('%d.%m.%Y') }}</td><td>{{ op.label }}{% if op.product %}: {{ op.product.name }}{% endif %}</td>
+<td class="n">{{ fmt(op.amount, op.currency) }}</td><td>{{ op.client_comment or '' }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+
+<div class="card">
+<h1>Клиенты</h1>
+<table>
+<tr><th>Имя</th><th class="hide-sm">Телефон</th><th class="hide-sm">Бот</th><th class="n">Долг USD</th><th class="n">Долг сум</th></tr>
+{% for c, b in rows %}
+<tr><td><a href="/clients/{{ c.id }}">{{ c.name }}</a></td><td class="hide-sm">{{ c.phone or '' }}</td>
+<td class="hide-sm">{{ '✓' if c.telegram_id else '—' }}</td>
+<td class="n">{{ debt(b.usd, 'USD') }}</td><td class="n">{{ debt(b.uzs, 'UZS') }}</td></tr>
+{% else %}<tr><td colspan="5" class="mute">Клиентов пока нет</td></tr>{% endfor %}
+</table>
+<p class="mute">Плюс: клиент должен вам. Минус: вы должны клиенту.</p>
+</div>
+
+<div class="card"><h2>Новый клиент</h2>
+<form method="post" action="/clients" class="row">
+<label>Имя<input name="name" required></label><label>Телефон<input name="phone"></label>
+<label style="flex:1">Заметка<input name="note"></label><button>Добавить</button>
+</form></div>
+{% endblock %}

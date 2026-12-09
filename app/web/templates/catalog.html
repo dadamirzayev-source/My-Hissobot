@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Категории и товары</h1>
+<div class="card"><h2>Новая категория</h2>
+<form method="post" action="/categories" class="row"><label>Название<input name="name" required></label><button>Добавить</button></form></div>
+<div class="card"><h2>Новый товар</h2>
+<form method="post" action="/products" class="row">
+<label>Название<input name="name" required></label>
+<label>Категория<select name="category_id"><option value="">—</option>{% for c in cats %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+<label>Единица<input name="unit" value="шт" size="5"></label><button>Добавить</button></form></div>
+{% for c in cats %}
+<div class="card"><h2>{{ c.name }}</h2>
+{% for p in c.products|sort(attribute='name') %}<div>{{ p.name }} <span class="mute">({{ p.unit }})</span></div>{% else %}<div class="mute">Пусто</div>{% endfor %}
+</div>{% endfor %}
+{% if no_cat %}<div class="card"><h2>Без категории</h2>{% for p in no_cat %}<div>{{ p.name }} <span class="mute">({{ p.unit }})</span></div>{% endfor %}</div>{% endif %}
+{% endblock %}

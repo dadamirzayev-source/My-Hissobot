@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Курс доллара</h1>
+<div class="card"><p>Курс ЦБ загружается автоматически каждые 3 часа. Если нужно, задайте курс вручную: ручной курс не перезаписывается.</p>
+<form method="post" action="/rates/refresh" style="margin-bottom:12px"><button>Обновить курс ЦБ сейчас</button></form>
+<form method="post" action="/rates" class="row">
+<label>Дата<input type="date" name="on_date" value="{{ today.isoformat() }}" required></label>
+<label>1 USD = сум<input name="usd_uzs" inputmode="decimal" required></label><button>Сохранить вручную</button></form></div>
+<div class="card"><table><tr><th>Дата</th><th class="n">Курс</th><th>Источник</th></tr>
+{% for r in rows %}<tr><td>{{ r.on_date.strftime('%d.%m.%Y') }}</td><td class="n">{{ fmt(r.usd_uzs, 'UZS') }}</td><td>{{ 'ЦБ' if r.source == 'cbu' else 'вручную' }}</td></tr>
+{% else %}<tr><td colspan="3" class="mute">Курсов пока нет</td></tr>{% endfor %}</table></div>
+{% endblock %}

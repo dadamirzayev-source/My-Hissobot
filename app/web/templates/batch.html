@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ batch.name }}</h1>
+<div class="grid">
+<div class="card"><div class="mute">Закупка</div><div class="big">{{ fmt(purchase_total, 'USD') }}</div></div>
+<div class="card"><div class="mute">Карго</div><div class="big">{{ fmt(batch.cargo_cost_usd, 'USD') }}</div></div>
+<div class="card"><div class="mute">Курс ЦБ сегодня</div><div class="big">{{ fmt(rate, 'UZS') if rate else 'нет' }}</div></div>
+</div>
+<div class="card"><h2>Товары в партии</h2>
+<table>
+<tr><th>Товар</th><th class="n">Кол-во</th><th class="n">Закупка за 1</th><th class="n">Карго за 1</th><th class="n">Себестоимость за 1</th><th class="n">Продажа за 1</th><th class="n">Маржа за 1</th><th class="n">Маржа всего</th><th></th></tr>
+{% for c in costs %}<tr><td>{{ c.item.product.name }}</td><td class="n">{{ c.item.qty.normalize() }}</td>
+<td class="n">{{ fmt(c.item.purchase_price_usd, 'USD') }}</td>
+<td class="n">{{ fmt(c.cargo_per_unit, 'USD') }}{% if c.item.cargo_usd is not none %} <span class="mute">вручную</span>{% endif %}</td>
+<td class="n"><b>{{ fmt(c.landed_per_unit, 'USD') }}</b></td>
+<td class="n">{{ fmt(c.item.sale_price, c.item.sale_currency) if c.item.sale_price is not none else '—' }}
+{% if c.item.sale_currency.value == 'UZS' and c.sale_per_unit_usd is not none %}<div class="mute">≈ {{ fmt(c.sale_per_unit_usd, 'USD') }}</div>{% endif %}</td>
+<td class="n">{{ fmt(c.margin_per_unit_usd, 'USD') }}</td>
+<td class="n">{{ fmt(c.margin_per_unit_usd * c.item.qty, 'USD') if c.margin_per_unit_usd is not none else '—' }}</td>
+<td><form method="post" action="/batch-items/{{ c.item.id }}/delete" onsubmit="return confirm('Удалить позицию?')"><button class="ghost">×</button></form></td></tr>
+{% else %}<tr><td colspan="9" class="mute">Добавьте товары ниже</td></tr>{% endfor %}
+</table>
+<p class="mute">Карго партии делится между товарами пропорционально сумме закупки, если для товара не указано карго вручную. Маржа в сумах считается по сегодняшнему курсу ЦБ.</p>
+</div>
+<div class="card"><h2>Добавить товар в партию</h2>
+<form method="post" action="/batches/{{ batch.id }}/items" class="row">
+<label>Товар<select name="product_id" required>{% for p in products %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label>Кол-во<input name="qty" inputmode="decimal" size="6" required></label>
+<label>Закупка за 1, USD<input name="purchase_price_usd" inputmode="decimal" size="8" required></label>
+<label>Карго на всю позицию, USD (необяз.)<input name="cargo_usd" inputmode="decimal" size="8"></label>
+<label>Цена продажи за 1<input name="sale_price" inputmode="decimal" size="10"></label>
+<label>Валюта продажи<select name="sale_currency"><option>UZS</option><option>USD</option></select></label>
+<button>Добавить</button></form>
+{% if not products %}<p class="mute">Сначала создайте товары на странице «Товары».</p>{% endif %}
+</div>
+<div class="card"><h2>Данные партии</h2>
+<form method="post" action="/batches/{{ batch.id }}/edit" class="row">
+<label>Название<input name="name" value="{{ batch.name }}" required></label>
+<label>Дата прихода<input type="date" name="arrived_on" value="{{ batch.arrived_on.isoformat() }}"></label>
+<label>Карго всего, USD<input name="cargo_cost_usd" inputmode="decimal" value="{{ batch.cargo_cost_usd }}"></label>
+<label style="flex:1">Заметка<input name="note" value="{{ batch.note or '' }}"></label><button>Сохранить</button></form></div>
+{% endblock %}

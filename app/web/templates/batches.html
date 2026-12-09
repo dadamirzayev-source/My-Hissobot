@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Партии из Китая <span class="mute">(видите только вы)</span></h1>
+<div class="card"><h2>Новая партия</h2>
+<form method="post" action="/batches" class="row">
+<label>Название<input name="name" required placeholder="Партия декабрь"></label>
+<label>Дата прихода<input type="date" name="arrived_on" value="{{ today.isoformat() }}"></label>
+<label>Карго всего, USD<input name="cargo_cost_usd" inputmode="decimal" value="0"></label>
+<label style="flex:1">Заметка<input name="note"></label><button>Создать</button></form></div>
+<div class="card"><table>
+<tr><th>Партия</th><th>Дата</th><th class="n">Позиций</th><th class="n">Карго</th></tr>
+{% for b in batches %}<tr><td><a href="/batches/{{ b.id }}">{{ b.name }}</a></td><td>{{ b.arrived_on.strftime('%d.%m.%Y') }}</td>
+<td class="n">{{ b.items|length }}</td><td class="n">{{ fmt(b.cargo_cost_usd, 'USD') }}</td></tr>
+{% else %}<tr><td colspan="4" class="mute">Партий пока нет</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Прибыль <span class="mute">(видите только вы)</span></h1>
+<div class="card"><form class="row" method="get">
+<label>С<input type="date" name="date_from" value="{{ date_from }}"></label>
+<label>По<input type="date" name="date_to" value="{{ date_to }}"></label><button>Показать</button></form></div>
+<div class="grid">
+<div class="card"><div class="mute">Выручка</div><div class="big">{{ fmt(rep.revenue_usd, 'USD') }}</div></div>
+<div class="card"><div class="mute">Себестоимость</div><div class="big">{{ fmt(rep.cost_usd, 'USD') }}</div></div>
+<div class="card"><div class="mute">Прибыль</div><div class="big">{{ fmt(rep.profit_usd, 'USD') }}</div></div>
+</div>
+<div class="card"><table>
+<tr><th>Товар</th><th class="n">Выдано</th><th class="n">Выручка</th><th class="n">Себестоимость</th><th class="n">Прибыль</th></tr>
+{% for r in rep.rows %}<tr><td>{{ r.product.name }}
+{% if r.no_cost %}<div class="mute">нет в партиях, себестоимость не учтена</div>{% endif %}
+{% if r.no_rate %}<div class="mute">{{ r.no_rate }} операций без курса не учтены</div>{% endif %}</td>
+<td class="n">{{ r.qty.normalize() }} {{ r.product.unit }}</td><td class="n">{{ fmt(r.revenue_usd, 'USD') }}</td>
+<td class="n">{{ fmt(r.cost_usd, 'USD') }}</td><td class="n"><b>{{ fmt(r.profit_usd, 'USD') }}</b></td></tr>
+{% else %}<tr><td colspan="5" class="mute">Нет выданного товара за период</td></tr>{% endfor %}
+</table>
+<p class="mute">Выручка в сумах переводится в доллары по курсу ЦБ на день операции. Себестоимость: средняя по всем партиям (закупка + карго).</p></div>
+{% endblock %}

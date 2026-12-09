@@ -1,0 +1,13 @@
+[Unit]
+Description=MY HISSOBOT (web + Telegram bot)
+After=network.target
+
+[Service]
+User=hissobot
+WorkingDirectory=/opt/my-hissobot
+ExecStart=/opt/my-hissobot/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --proxy-headers
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

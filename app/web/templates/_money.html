@@ -1,0 +1,3 @@
+{% macro debt(value, cur) -%}
+<span class="{{ 'pos' if value > 0 else ('neg' if value < 0 else '') }}">{{ fmt(value, cur) }}</span>
+{%- endmacro %}

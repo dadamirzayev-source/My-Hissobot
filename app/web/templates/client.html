@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_money.html" import debt %}
+{% block content %}
+<h1>{{ client.name }}</h1>
+<div class="grid">
+<div class="card"><div class="mute">Долг, USD</div><div class="big">{{ debt(balance.usd, 'USD') }}</div></div>
+<div class="card"><div class="mute">Долг, сум</div><div class="big">{{ debt(balance.uzs, 'UZS') }}</div></div>
+<div class="card"><div class="mute">Всего в USD по курсу ЦБ (справочно)</div><div class="big">{{ fmt(balance.in_usd(rate), 'USD') }}</div></div>
+</div>
+
+<div class="card"><h2>Новая операция</h2>
+<form method="post" action="/clients/{{ client.id }}/ops" class="row" id="opform">
+<label>Что<select name="type" id="optype">
+{% for t in OpType %}<option value="{{ t.value }}">{{ OP_LABELS[t] }}</option>{% endfor %}</select></label>
+<label>Дата<input type="date" name="op_date" value="{{ today.isoformat() }}"></label>
+<label class="goods">Товар<select name="product_id"><option value="">—</option>
+{% for p in products %}<option value="{{ p.id }}">{{ p.name }}{% if p.category %} ({{ p.category.name }}){% endif %}</option>{% endfor %}</select></label>
+<label class="goods">Кол-во<input name="qty" inputmode="decimal" size="6"></label>
+<label class="goods">Цена за 1<input name="price" inputmode="decimal" size="9"></label>
+<label class="money">Сумма<input name="amount" inputmode="decimal" size="10"></label>
+<label>Валюта<select name="currency"><option>USD</option><option>UZS</option></select></label>
+<label style="flex:1">Заметка<input name="note"></label>
+<button>Сохранить</button>
+</form>
+<p class="mute">Для товара: количество × цена. Для денег: сумма. «Корректировка» может быть с минусом.</p>
+</div>
+
+<div class="card"><h2>История</h2>
+<table>
+<tr><th>Дата</th><th>Операция</th><th class="n">Сумма</th><th class="n hide-sm">Курс</th><th>Статус</th><th></th></tr>
+{% for op in history %}
+<tr class="{{ op.status.value }}"><td>{{ op.op_date.strftime('%d.%m.%Y') }}</td>
+<td>{{ op.label }}{% if op.product %}: {{ op.product.name }}{% endif %}
+{% if op.qty %}<span class="mute"> {{ op.qty.normalize() }} × {{ fmt(op.price, op.currency) }}</span>{% endif %}
+{% if op.note %}<div class="mute">{{ op.note }}</div>{% endif %}
+{% if op.client_comment %}<div class="mute">Клиент: {{ op.client_comment }}</div>{% endif %}</td>
+<td class="n">{{ '+' if op.signed_amount > 0 else '−' }}{{ fmt(op.amount|abs, op.currency) }}</td>
+<td class="n hide-sm">{{ fmt(op.rate, 'UZS') if op.rate else '—' }}</td>
+<td><span class="tag {{ op.status.value }}">{{ op.status_label }}</span></td>
+<td>{% if op.status.value != 'cancelled' %}
+{% if op.status.value in ('pending','disputed') %}<form method="post" action="/ops/{{ op.id }}/confirm" style="display:inline"><button class="ghost" title="Отметить подтверждённой">✓</button></form>{% endif %}
+<form method="post" action="/ops/{{ op.id }}/cancel" style="display:inline" onsubmit="return confirm('Отменить операцию?')"><button class="ghost">Отменить</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="mute">Операций пока нет</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h2>Данные клиента</h2>
+<form method="post" action="/clients/{{ client.id }}/edit" class="row">
+<label>Имя<input name="name" value="{{ client.name }}" required></label>
+<label>Телефон<input name="phone" value="{{ client.phone or '' }}"></label>
+<label style="flex:1">Заметка<input name="note" value="{{ client.note or '' }}"></label><button>Сохранить</button>
+</form>
+<p>Бот: {% if client.telegram_id %}подключён ✓{% else %}не подключён.
+{% if invite %}Отправьте клиенту ссылку: <code>{{ invite }}</code>{% else %}Код для бота: <code>/start {{ client.invite_code }}</code>{% endif %}{% endif %}</p>
+</div>
+<script>
+const t=document.getElementById('optype');
+function sync(){const g=t.value==='give_goods'||t.value==='receive_goods';
+document.querySelectorAll('.goods').forEach(e=>e.style.display=g?'':'none');
+document.querySelectorAll('.money').forEach(e=>e.style.display=g?'none':'');}
+t.addEventListener('change',sync);sync();
+</script>
+{% endblock %}

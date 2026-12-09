@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:360px;margin:60px auto">
+<h1>MY HISSOBOT</h1>
+<form method="post" action="/login" class="row">
+<label style="flex:1">Пароль<input type="password" name="password" autofocus required></label>
+<button>Войти</button>
+</form>
+</div>
+{% endblock %}
