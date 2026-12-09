@@ -15,6 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import settings
 from app.db import SessionLocal, init_db
 from app.services.rates import update_today
+from app.web.api import api
 from app.web.routes import NeedLogin, router
 
 log = logging.getLogger("hissobot")
@@ -71,6 +72,7 @@ def create_app(run_background: bool = True) -> FastAPI:
     async def need_login(request: Request, exc: NeedLogin):
         return RedirectResponse("/login", status_code=303)
 
+    app.include_router(api)
     app.include_router(router)
     return app
 

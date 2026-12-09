@@ -2,7 +2,6 @@ name: APK
 
 on:
   push:
-    branches: [main]
     paths: ["android/**", ".github/workflows/apk.yml"]
   workflow_dispatch:
 
@@ -21,27 +20,46 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Signing key (kept in Actions cache)
+        id: ks
+        uses: actions/cache@v4
+        with:
+          path: android/app/hissobot.keystore
+          key: hissobot-keystore-v1
+      - name: Create signing key (first build only)
+        if: steps.ks.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -keystore android/app/hissobot.keystore -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEYSTORE_PASSWORD" -alias hissobot -keyalg RSA -keysize 2048 -validity 20000 \
+            -dname "CN=MY HISSOBOT"
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hissobot' }}
       - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hissobot' }}
         working-directory: android
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleRelease --no-daemon --stacktrace
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/MY-HISSOBOT.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk MY-HISSOBOT.apk && ls -la MY-HISSOBOT.apk
       - uses: actions/upload-artifact@v4
         with:
           name: my-hissobot-apk
-          path: android/app/build/outputs/apk/debug/MY-HISSOBOT.apk
+          path: MY-HISSOBOT.apk
+      # Публикуем только из main
       - name: Publish to release "apk-latest"
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-latest
           name: MY HISSOBOT APK (последняя версия)
           prerelease: false
           make_latest: true
-          files: android/app/build/outputs/apk/debug/MY-HISSOBOT.apk
+          files: MY-HISSOBOT.apk
       - name: Commit APK to repo (server serves it at /app.apk)
+        if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p apk
-          cp android/app/build/outputs/apk/debug/MY-HISSOBOT.apk apk/MY-HISSOBOT.apk
+          cp MY-HISSOBOT.apk apk/MY-HISSOBOT.apk
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add apk/MY-HISSOBOT.apk
