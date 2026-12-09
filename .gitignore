@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.keystore
+owner_app/android/app/*.keystore

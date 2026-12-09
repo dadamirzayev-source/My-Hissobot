@@ -1,8 +1,8 @@
-name: APK
+name: Owner APK
 
 on:
   push:
-    paths: ["android/**", ".github/workflows/apk.yml"]
+    paths: ["owner_app/**", ".github/workflows/owner-apk.yml"]
   workflow_dispatch:
 
 permissions:
@@ -17,45 +17,41 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
         with:
-          gradle-version: "8.11.1"
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
       - name: Signing key (kept in Actions cache)
         id: ks
         uses: actions/cache@v4
         with:
-          path: android/app/hissobot.keystore
-          key: hissobot-keystore-v1
+          path: owner_app/android/app/owner.keystore
+          key: hissobot-owner-keystore-v1
       - name: Create signing key (first build only)
         if: steps.ks.outputs.cache-hit != 'true'
         run: |
-          keytool -genkeypair -keystore android/app/hissobot.keystore -storepass "$KEYSTORE_PASSWORD" \
+          keytool -genkeypair -keystore owner_app/android/app/owner.keystore -storepass "$KEYSTORE_PASSWORD" \
             -keypass "$KEYSTORE_PASSWORD" -alias hissobot -keyalg RSA -keysize 2048 -validity 20000 \
             -dname "CN=MY HISSOBOT"
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hissobot' }}
       - name: Build APK
+        working-directory: owner_app
         env:
+          KEYSTORE_PATH: ${{ github.workspace }}/owner_app/android/app/owner.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hissobot' }}
-        working-directory: android
-        run: gradle assembleRelease --no-daemon --stacktrace
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk MY-HISSOBOT.apk && ls -la MY-HISSOBOT.apk
+        run: |
+          flutter pub get
+          flutter build apk --release --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk ../MY-HISSOBOT.apk
+          ls -la ../MY-HISSOBOT.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: my-hissobot-apk
+          name: my-hissobot-owner-apk
           path: MY-HISSOBOT.apk
-      # Публикуем только из main
-      - name: Publish to release "apk-latest"
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apk-latest
-          name: MY HISSOBOT APK (последняя версия)
-          prerelease: false
-          make_latest: true
-          files: MY-HISSOBOT.apk
-      - name: Commit APK to repo (server serves it at /app.apk)
+      # На github.io выкладываем только из main
+      - name: Commit APK for the download page
         if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p apk
@@ -63,4 +59,4 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add apk/MY-HISSOBOT.apk
-          git diff --cached --quiet || (git commit -m "APK: новая сборка [skip ci]" && git push)
+          git diff --cached --quiet || (git commit -m "APK владельца: новая сборка [skip ci]" && git pull --rebase && git push)

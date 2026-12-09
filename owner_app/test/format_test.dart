@@ -1,0 +1,22 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:owner_app/dec.dart';
+import 'package:owner_app/format.dart';
+
+void main() {
+  test('деньги без float', () {
+    expect((Dec.parse('0.1') * Dec.parse('3')).round(2).toApi(), '0.30');
+    expect((Dec.parse('2,5') * Dec.parse('10.005')).round(2).toApi(), '25.01');
+    expect(Dec.tryParse('abc'), isNull);
+    expect(Dec.parse('1 250 000').toApi(), '1250000');
+  });
+
+  test('форматирование', () {
+    expect(money('1234567.50', 'UZS'), '1 234 567,50 сум');
+    expect(money('1500000.00', 'UZS'), '1 500 000 сум');
+    expect(money('12.5', 'USD'), '\$12,50');
+    expect(money('-30.00', 'USD'), '−\$30,00');
+    expect(qty('3.000'), '3');
+    expect(qty('2.500'), '2,5');
+    expect(balanceText('-5.00', 'USD'), 'переплата \$5,00');
+  });
+}

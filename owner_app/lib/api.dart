@@ -1,0 +1,98 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+
+class ApiError implements Exception {
+  final String message;
+  final int status;
+  ApiError(this.message, [this.status = 0]);
+  @override
+  String toString() => message;
+}
+
+/// Клиент API. Адрес сервера и токен хранятся в защищённом хранилище телефона.
+class Api {
+  Api._();
+  static final Api i = Api._();
+
+  static const defaultServer = 'http://188.227.106.113:8020';
+  final _store = const FlutterSecureStorage();
+  String server = defaultServer;
+  String? token;
+
+  /// Вызывается, когда сервер сказал «нужно войти заново».
+  void Function()? onUnauthorized;
+
+  Future<void> load() async {
+    server = await _store.read(key: 'server') ?? defaultServer;
+    token = await _store.read(key: 'token');
+  }
+
+  Future<void> saveSession(String srv, String tok) async {
+    server = srv;
+    token = tok;
+    await _store.write(key: 'server', value: srv);
+    await _store.write(key: 'token', value: tok);
+  }
+
+  Future<void> clearSession() async {
+    token = null;
+    await _store.delete(key: 'token');
+    await _store.delete(key: 'pin');
+  }
+
+  Future<String?> readSecret(String k) => _store.read(key: k);
+  Future<void> writeSecret(String k, String v) => _store.write(key: k, value: v);
+
+  String url(String path) => path.startsWith('http') ? path : '$server$path';
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
+
+  Future<dynamic> _handle(http.Response r) async {
+    dynamic body;
+    try {
+      body = r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
+    } catch (_) {
+      body = null;
+    }
+    if (r.statusCode >= 200 && r.statusCode < 300) return body;
+    final msg = (body is Map && body['detail'] is String) ? body['detail'] as String : 'Ошибка сервера (${r.statusCode})';
+    if (r.statusCode == 401 && token != null) {
+      await clearSession();
+      onUnauthorized?.call();
+    }
+    throw ApiError(msg, r.statusCode);
+  }
+
+  Future<dynamic> _wrap(Future<http.Response> Function() f) async {
+    try {
+      return await _handle(await f().timeout(const Duration(seconds: 30)));
+    } on ApiError {
+      rethrow;
+    } catch (_) {
+      throw ApiError('Нет связи с сервером. Проверьте интернет и адрес сервера');
+    }
+  }
+
+  Future<dynamic> get(String path) => _wrap(() => http.get(Uri.parse(url(path)), headers: _headers));
+
+  Future<dynamic> post(String path, [Object? body]) =>
+      _wrap(() => http.post(Uri.parse(url(path)), headers: _headers, body: jsonEncode(body ?? {})));
+
+  Future<dynamic> patch(String path, Object body) =>
+      _wrap(() => http.patch(Uri.parse(url(path)), headers: _headers, body: jsonEncode(body)));
+
+  Future<dynamic> delete(String path) => _wrap(() => http.delete(Uri.parse(url(path)), headers: _headers));
+
+  Future<dynamic> upload(String path, String filePath, String contentType) => _wrap(() async {
+        final req = http.MultipartRequest('POST', Uri.parse(url(path)));
+        if (token != null) req.headers['Authorization'] = 'Bearer $token';
+        req.files.add(await http.MultipartFile.fromPath('file', filePath, contentType: MediaType.parse(contentType)));
+        return http.Response.fromStream(await req.send());
+      });
+}
