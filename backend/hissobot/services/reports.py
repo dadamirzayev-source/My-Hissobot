@@ -5,7 +5,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from hissobot.models import HistoryEvent, PaymentRequest, ReturnRequest, Transfer
+from hissobot.models import HistoryEvent, PaymentRequest, Payout, ReturnRequest, Transfer
 from hissobot.services import ledger
 from hissobot.services.holdings import client_holdings
 
@@ -27,6 +27,8 @@ def pending(db: Session, client_id: int) -> dict:
         "returns": list(db.scalars(select(ReturnRequest).where(ReturnRequest.client_id == client_id,
                                                                ReturnRequest.status == "pending")
                                    .order_by(ReturnRequest.id)).all()),
+        "payouts": list(db.scalars(select(Payout).where(Payout.client_id == client_id, Payout.status == "pending")
+                                   .order_by(Payout.id)).all()),
     }
 
 

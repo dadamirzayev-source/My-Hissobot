@@ -116,7 +116,7 @@ T: dict[str, dict[str, str]] = {
     "on_hand": {"ru": "📦 Товары на руках:", "uz": "📦 Qo‘ldagi tovarlar:"},
     "none": {"ru": "  нет", "uz": "  yo‘q"},
     "debt": {"ru": "долг", "uz": "qarz"},
-    "prepaid": {"ru": "переплата (аванс)", "uz": "ortiqcha to‘lov (avans)"},
+    "prepaid": {"ru": "владелец должен вам", "uz": "egasi sizga qarzdor"},
     "at_price": {"ru": "по", "uz": "narxi"},
     "in_return": {"ru": "в заявке на возврат", "uz": "qaytarish arizasida"},
     "waiting": {"ru": "🕓 Ожидают решения:", "uz": "🕓 Qaror kutilmoqda:"},
@@ -132,6 +132,44 @@ T: dict[str, dict[str, str]] = {
     "st_approved": {"ru": "✅ подтверждена", "uz": "✅ tasdiqlangan"},
     "st_rejected": {"ru": "❌ отклонена", "uz": "❌ rad etilgan"},
     "st_cancelled": {"ru": "🚫 отменена", "uz": "🚫 bekor qilingan"},
+    # клиент-поставщик: владелец покупает у клиента / отдаёт деньги
+    "purchase_new": {
+        "ru": "🛒 <b>Владелец покупает у вас товар — покупка №{id}</b>\n\n{items}\n\nСумма: <b>{total}</b>{comment}\n\n"
+              "Подтвердите, что отдали товар. Сумма уменьшит ваш долг (или владелец будет должен вам) "
+              "только после подтверждения.",
+        "uz": "🛒 <b>Egasi sizdan tovar sotib olmoqda — xarid №{id}</b>\n\n{items}\n\nSumma: <b>{total}</b>{comment}\n\n"
+              "Tovarni berganingizni tasdiqlang. Summa faqat tasdiqlangandan keyin qarzingizni kamaytiradi "
+              "(yoki egasi sizga qarzdor bo‘ladi).",
+    },
+    "btn_gave": {"ru": "✅ Отдал", "uz": "✅ Berdim"},
+    "btn_not_gave": {"ru": "❌ Не отдавал", "uz": "❌ Bermadim"},
+    "purchase_ok": {"ru": "✅ Вы подтвердили, что отдали товар", "uz": "✅ Tovarni berganingizni tasdiqladingiz"},
+    "purchase_no": {"ru": "❌ Вы отклонили покупку", "uz": "❌ Xaridni rad etdingiz"},
+    "purchase_cancelled": {
+        "ru": "🚫 Владелец отменил покупку №{id}. Подтверждать её не нужно.",
+        "uz": "🚫 Egasi xarid №{id} ni bekor qildi. Uni tasdiqlash shart emas.",
+    },
+    "w_purchase": {"ru": "  • покупка №{id} у клиента — ждёт подтверждения клиента",
+                   "uz": "  • xarid №{id} — mijoz tasdig‘ini kutmoqda"},
+    "payout_new": {
+        "ru": "💸 <b>Владелец отдал вам {amount}</b> (№{id}){comment}\n\n"
+              "Подтвердите, что получили деньги. Баланс изменится только после подтверждения.",
+        "uz": "💸 <b>Egasi sizga {amount} berdi</b> (№{id}){comment}\n\n"
+              "Pulni olganingizni tasdiqlang. Balans faqat tasdiqlangandan keyin o‘zgaradi.",
+    },
+    "btn_got_money": {"ru": "✅ Получил", "uz": "✅ Oldim"},
+    "btn_not_got": {"ru": "❌ Не получал", "uz": "❌ Olmadim"},
+    "payout_ok": {"ru": "✅ Вы подтвердили получение денег", "uz": "✅ Pul olganingizni tasdiqladingiz"},
+    "payout_no": {"ru": "❌ Вы не подтвердили получение денег", "uz": "❌ Pul olganingizni tasdiqlamadingiz"},
+    "payout_cancelled": {
+        "ru": "🚫 Владелец отменил запись о выдаче вам {amount} (№{id}). Подтверждать не нужно.",
+        "uz": "🚫 Egasi sizga {amount} berilgani haqidagi yozuvni bekor qildi (№{id}). Tasdiqlash shart emas.",
+    },
+    "w_payout": {"ru": "  • выдача денег №{id}, {amount} — ждёт подтверждения клиента",
+                 "uz": "  • pul berish №{id}, {amount} — mijoz tasdig‘ini kutmoqda"},
+    # баланс глазами владельца
+    "debt_o": {"ru": "клиент должен", "uz": "mijoz qarzdor"},
+    "owes_o": {"ru": "вы должны клиенту", "uz": "siz mijozga qarzdorsiz"},
 }
 
 LANGS = ("ru", "uz")

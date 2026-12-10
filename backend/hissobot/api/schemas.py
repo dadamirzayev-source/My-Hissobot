@@ -48,6 +48,7 @@ class TransferIn(BaseModel):
     client_id: int
     items: list[TransferItemIn] = Field(min_length=1)
     comment: str | None = None
+    direction: str = "out"  # out — отдал клиенту, in — купил у клиента
 
 
 class CommentIn(BaseModel):

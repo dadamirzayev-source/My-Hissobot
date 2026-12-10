@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from hissobot.errors import DomainError, Forbidden, NotFound
-from hissobot.models import HistoryEvent, PaymentRequest, ReturnRequest, Transfer
+from hissobot.models import HistoryEvent, PaymentRequest, Payout, ReturnRequest, Transfer
 from hissobot.services.common import add_history, clean_comment
 
 # ref_type -> (модель, поле комментария, кто комментирует, события-решения)
@@ -16,6 +16,7 @@ TARGETS = {
     "transfer": (Transfer, "client_comment", "client", ("transfer_confirmed", "transfer_rejected")),
     "payment": (PaymentRequest, "owner_comment", "owner", ("payment_approved", "payment_rejected")),
     "return": (ReturnRequest, "owner_comment", "owner", ("return_approved", "return_rejected")),
+    "payout": (Payout, "client_comment", "client", ("payout_confirmed", "payout_rejected")),
 }
 
 

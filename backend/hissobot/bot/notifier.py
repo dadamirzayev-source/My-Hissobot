@@ -12,7 +12,7 @@ from hissobot.bot.i18n import t as tr
 from hissobot.db import SessionLocal
 from hissobot.models import Client, LoginRequest, Owner
 from hissobot.money import fmt_money
-from hissobot.services import auth, ledger, payments, returns, transfers
+from hissobot.services import auth, ledger, payments, payouts, returns, transfers
 from hissobot.services.notify import Notifier
 from hissobot.services.transfers import totals_text
 
@@ -37,8 +37,22 @@ async def in_db(fn):
 # ---- тексты заявок (используются и в уведомлениях, и в списках бота) ----
 
 def transfer_for_client(db, t, lang: str = "ru") -> str:
-    return tr(lang, "transfer_new", id=t.id, items=tx.items_block(t.items, lang), total=totals_text(t.items, lang),
+    return tr(lang, "purchase_new" if t.direction == "in" else "transfer_new", id=t.id, items=tx.items_block(t.items, lang), total=totals_text(t.items, lang),
               comment=tx.comment_line(tr(lang, "label_owner_comment"), t.owner_comment))
+
+
+def transfer_buttons(t, lang: str = "ru"):
+    yes, no = ("btn_gave", "btn_not_gave") if t.direction == "in" else ("btn_received", "btn_refuse")
+    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, no), f"t:no:{t.id}")])
+
+
+def payout_for_client(p, lang: str = "ru") -> str:
+    return tr(lang, "payout_new", id=p.id, amount=fmt_money(p.amount, p.currency, lang),
+              comment=tx.comment_line(tr(lang, "label_owner_comment"), p.owner_comment))
+
+
+def payout_buttons(p, lang: str = "ru"):
+    return kb([(tr(lang, "btn_got_money"), f"o:ok:{p.id}"), (tr(lang, "btn_not_got"), f"o:no:{p.id}")])
 
 
 def _lang(c) -> str:
@@ -50,7 +64,7 @@ def payment_for_owner(db, p) -> str:
     bal = ledger.balance(db, p.client_id)[p.currency]
     text = (f"💵 <b>Заявка на оплату №{p.id}</b>\nКлиент: <b>{tx.e(c.name)}</b>\n"
             f"Сумма: <b>{fmt_money(p.amount, p.currency)}</b>\n"
-            f"Сейчас по {p.currency}: {tx.balance_line(p.currency, bal)}"
+            f"Сейчас по {p.currency}: {tx.balance_line(p.currency, bal, owner=True)}"
             f"{tx.comment_line('Комментарий клиента', p.client_comment)}")
     if Decimal(p.amount) > bal:
         over = Decimal(p.amount) - max(bal, Decimal(0))
@@ -91,19 +105,27 @@ class TelegramNotifier(Notifier):
         def build(db):
             t = transfers.get_transfer(db, transfer_id)
             c = db.get(Client, t.client_id)
-            return c.telegram_id, transfer_for_client(db, t, _lang(c)), _lang(c)
+            return c.telegram_id, transfer_for_client(db, t, _lang(c)), transfer_buttons(t, _lang(c))
 
-        chat, text, lang = await in_db(build)
-        await self._send(chat, text, kb([(tr(lang, "btn_received"), f"t:ok:{transfer_id}"),
-                                         (tr(lang, "btn_refuse"), f"t:no:{transfer_id}")]))
+        chat, text, markup = await in_db(build)
+        await self._send(chat, text, markup)
 
     async def transfer_decided(self, transfer_id: int) -> None:
         def build(db):
             t = transfers.get_transfer(db, transfer_id)
             c = db.get(Client, t.client_id)
-            verb = "✅ подтвердил получение" if t.status == "confirmed" else "❌ отказался от"
-            return (f"Клиент <b>{tx.e(c.name)}</b> {verb} передачи №{t.id} на {totals_text(t.items)}"
+            ok = t.status == "confirmed"
+            if t.direction == "in":
+                verb = "✅ подтвердил, что отдал вам товар —" if ok else "❌ отклонил"
+                what = f"покупка №{t.id}"
+            else:
+                verb = "✅ подтвердил получение" if ok else "❌ отказался от"
+                what = f"передачи №{t.id}"
+            text = (f"Клиент <b>{tx.e(c.name)}</b> {verb} {what} на {totals_text(t.items)}"
                     f"{tx.comment_line('Комментарий клиента', t.client_comment)}")
+            if ok:
+                text += f"\n\nБаланс клиента:\n{tx.balance_block(ledger.balance(db, c.id), owner=True)}"
+            return text
 
         await self._owners(await in_db(build))
 
@@ -111,7 +133,8 @@ class TelegramNotifier(Notifier):
         def build(db):
             t = transfers.get_transfer(db, transfer_id)
             c = db.get(Client, t.client_id)
-            return c.telegram_id, tr(_lang(c), "transfer_cancelled", id=t.id)
+            return c.telegram_id, tr(_lang(c), "purchase_cancelled" if t.direction == "in" else "transfer_cancelled",
+                                     id=t.id)
 
         chat, text = await in_db(build)
         await self._send(chat, text)
@@ -152,6 +175,40 @@ class TelegramNotifier(Notifier):
         chat, text = await in_db(build)
         await self._send(chat, text)
 
+    async def payout_created(self, payout_id: int) -> None:
+        def build(db):
+            p = payouts.get(db, payout_id)
+            c = db.get(Client, p.client_id)
+            return c.telegram_id, payout_for_client(p, _lang(c)), payout_buttons(p, _lang(c))
+
+        chat, text, markup = await in_db(build)
+        await self._send(chat, text, markup)
+
+    async def payout_decided(self, payout_id: int) -> None:
+        def build(db):
+            p = payouts.get(db, payout_id)
+            c = db.get(Client, p.client_id)
+            amount = fmt_money(p.amount, p.currency)
+            if p.status == "confirmed":
+                head = f"✅ Клиент <b>{tx.e(c.name)}</b> подтвердил, что получил от вас {amount} (№{p.id})"
+            else:
+                head = (f"❌ Клиент <b>{tx.e(c.name)}</b> не подтвердил, что получил от вас {amount} (№{p.id}). "
+                        "Баланс не изменился")
+            return (f"{head}{tx.comment_line('Комментарий клиента', p.client_comment)}\n\n"
+                    f"Баланс клиента:\n{tx.balance_block(ledger.balance(db, c.id), owner=True)}")
+
+        await self._owners(await in_db(build))
+
+    async def payout_cancelled(self, payout_id: int) -> None:
+        def build(db):
+            p = payouts.get(db, payout_id)
+            c = db.get(Client, p.client_id)
+            lang = _lang(c)
+            return c.telegram_id, tr(lang, "payout_cancelled", id=p.id, amount=fmt_money(p.amount, p.currency, lang))
+
+        chat, text = await in_db(build)
+        await self._send(chat, text)
+
     async def login_requested(self, request_id: str) -> None:
         def build(db):
             req = db.get(LoginRequest, request_id)
@@ -170,7 +227,13 @@ class TelegramNotifier(Notifier):
             if kind == "transfer":
                 t = transfers.get_transfer(db, rid)
                 c = db.get(Client, t.client_id)
-                return None, f"💬 Клиент <b>{tx.e(c.name)}</b> о передаче №{t.id}: <i>{tx.e(t.client_comment)}</i>"
+                what = "покупке" if t.direction == "in" else "передаче"
+                return None, f"💬 Клиент <b>{tx.e(c.name)}</b> о {what} №{t.id}: <i>{tx.e(t.client_comment)}</i>"
+            if kind == "payout":
+                p = payouts.get(db, rid)
+                c = db.get(Client, p.client_id)
+                return None, (f"💬 Клиент <b>{tx.e(c.name)}</b> о выдаче денег №{p.id}: "
+                              f"<i>{tx.e(p.client_comment)}</i>")
             obj = payments.get(db, rid) if kind == "payment" else returns.get(db, rid)
             c = db.get(Client, obj.client_id)
             lang = _lang(c)

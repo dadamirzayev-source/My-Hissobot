@@ -7,6 +7,7 @@ from hissobot.models import (
     Client,
     HistoryEvent,
     PaymentRequest,
+    Payout,
     Product,
     ReturnRequest,
     StockMovement,
@@ -63,6 +64,7 @@ def movement(mv: StockMovement) -> dict:
 def client(c: Client, balance: dict | None = None) -> dict:
     out = {"id": c.id, "name": c.name, "phone": c.phone, "note": c.note,
            "telegram_linked": c.telegram_id is not None, "telegram_username": c.telegram_username,
+           "lang": c.lang,
            "archived": c.archived, "created_at": dt(c.created_at)}
     if balance is not None:
         out["balance"] = money_map(balance)
@@ -71,7 +73,7 @@ def client(c: Client, balance: dict | None = None) -> dict:
 
 def transfer(t: Transfer, client_name: str | None = None) -> dict:
     return {
-        "id": t.id, "client_id": t.client_id, "client": client_name, "status": t.status,
+        "id": t.id, "client_id": t.client_id, "client": client_name, "status": t.status, "direction": t.direction,
         "owner_comment": t.owner_comment, "client_comment": t.client_comment,
         "created_at": dt(t.created_at), "decided_at": dt(t.decided_at),
         "items": [{"id": i.id, "product_id": i.product_id, "product": i.product_name, "unit": i.unit,
@@ -83,6 +85,13 @@ def transfer(t: Transfer, client_name: str | None = None) -> dict:
 def payment(p: PaymentRequest, client_name: str | None = None) -> dict:
     return {"type": "payment", "id": p.id, "client_id": p.client_id, "client": client_name,
             "amount": m(p.amount), "currency": p.currency, "status": p.status, "created_by": p.created_by,
+            "client_comment": p.client_comment, "owner_comment": p.owner_comment,
+            "created_at": dt(p.created_at), "decided_at": dt(p.decided_at)}
+
+
+def payout(p: Payout, client_name: str | None = None) -> dict:
+    return {"type": "payout", "id": p.id, "client_id": p.client_id, "client": client_name,
+            "amount": m(p.amount), "currency": p.currency, "status": p.status,
             "client_comment": p.client_comment, "owner_comment": p.owner_comment,
             "created_at": dt(p.created_at), "decided_at": dt(p.decided_at)}
 
@@ -116,6 +125,7 @@ def report(rep: dict) -> dict:
         "holdings": [holding(h) for h in rep["holdings"]],
         "pending": {"transfers": [transfer(t) for t in p["transfers"]],
                     "payments": [payment(x) for x in p["payments"]],
-                    "returns": [return_request(x) for x in p["returns"]]},
+                    "returns": [return_request(x) for x in p["returns"]],
+                    "payouts": [payout(x) for x in p["payouts"]]},
         "history": [event(e) for e in rep["history"]],
     }

@@ -26,16 +26,18 @@ def when(d) -> str:
     return d.astimezone(TZ).strftime("%d.%m.%Y %H:%M") if d else ""
 
 
-def balance_line(cur: str, v: Decimal, lang: str = "ru") -> str:
+def balance_line(cur: str, v: Decimal, lang: str = "ru", owner: bool = False) -> str:
+    """Баланс: плюс — клиент должен владельцу, минус — владелец должен клиенту."""
     if v > 0:
-        return f"{t(lang, 'debt')} {fmt_money(v, cur, lang)}"
+        return f"{t(lang, 'debt_o' if owner else 'debt')} {fmt_money(v, cur, lang)}"
     if v < 0:
-        return f"{t(lang, 'prepaid')} {fmt_money(-v, cur, lang)}"
+        return f"{t(lang, 'owes_o' if owner else 'prepaid')} {fmt_money(-v, cur, lang)}"
     return "0"
 
 
-def balance_block(balance: dict, lang: str = "ru") -> str:
-    return "\n".join(f"  {cur}: <b>{balance_line(cur, Decimal(v), lang)}</b>" for cur, v in sorted(balance.items()))
+def balance_block(balance: dict, lang: str = "ru", owner: bool = False) -> str:
+    return "\n".join(f"  {cur}: <b>{balance_line(cur, Decimal(v), lang, owner)}</b>"
+                     for cur, v in sorted(balance.items()))
 
 
 def items_block(items, lang: str = "ru") -> str:
@@ -61,11 +63,12 @@ def holdings_block(holdings, lang: str = "ru") -> str:
     )
 
 
-def report_text(name: str, rep: dict, lang: str = "ru") -> str:
+def report_text(name: str, rep: dict, lang: str = "ru", owner: bool = False) -> str:
     p = rep["pending"]
-    lines = [f"👤 <b>{e(name)}</b>", "", t(lang, "balance"), balance_block(rep["balance"], lang), "",
+    lines = [f"👤 <b>{e(name)}</b>", "", t(lang, "balance"), balance_block(rep["balance"], lang, owner), "",
              t(lang, "on_hand"), holdings_block(rep["holdings"], lang)]
-    waiting = [t(lang, "w_transfer", id=x.id) for x in p["transfers"]]
+    waiting = [t(lang, "w_purchase" if x.direction == "in" else "w_transfer", id=x.id) for x in p["transfers"]]
+    waiting += [t(lang, "w_payout", id=x.id, amount=fmt_money(x.amount, x.currency, lang)) for x in p.get("payouts", [])]
     waiting += [t(lang, "w_payment", id=x.id, amount=fmt_money(x.amount, x.currency, lang)) for x in p["payments"]]
     waiting += [t(lang, "w_return", id=x.id) for x in p["returns"]]
     if waiting:

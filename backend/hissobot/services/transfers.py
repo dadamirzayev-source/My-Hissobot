@@ -1,4 +1,5 @@
-"""Передача товара клиенту: создаёт владелец, подтверждает или отклоняет клиент."""
+"""Передача товара клиенту (direction="out") или покупка у клиента ("in").
+Создаёт владелец, подтверждает или отклоняет клиент."""
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -31,8 +32,18 @@ def totals_text(items, lang: str = "ru") -> str:
     return ", ".join(fmt_money(v, c, lang) for c, v in sorted(sums.items()))
 
 
-def create_transfer(db: Session, client_id: int, items: list[dict], comment: str | None = None) -> Transfer:
-    """items: [{"product_id": 1, "qty": "2", "price": "10.50" (необязательно)}]"""
+def _name(t, lang: str = "ru") -> str:
+    if t.direction == "in":
+        return f"Покупка №{t.id}" if lang == "ru" else f"Xarid №{t.id}"
+    return f"Передача №{t.id}" if lang == "ru" else f"Tovar berish №{t.id}"
+
+
+def create_transfer(db: Session, client_id: int, items: list[dict], comment: str | None = None,
+                    direction: str = "out") -> Transfer:
+    """items: [{"product_id": 1, "qty": "2", "price": "10.50" (необязательно)}]
+    direction="in" — владелец покупает товар у клиента: склад не проверяется, товар придёт после подтверждения."""
+    if direction not in ("out", "in"):
+        raise DomainError("Неизвестный тип операции")
     if not items:
         raise DomainError("Добавьте хотя бы один товар")
     client = db.get(Client, client_id)
@@ -53,8 +64,8 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
         wanted[pid] = wanted.get(pid, ZERO) + q
 
     products = lock_products(db, wanted.keys())
-    reserved = reserved_map(db, wanted.keys())
-    for pid, q in wanted.items():
+    reserved = reserved_map(db, wanted.keys()) if direction == "out" else {}
+    for pid, q in wanted.items() if direction == "out" else ():
         p = products[pid]
         if not p.is_active:
             raise DomainError(f"Товар «{p.name}» скрыт из каталога")
@@ -64,7 +75,7 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
                 f"«{p.name}»: можно передать только {fmt_qty(available)} {p.unit} (на складе {fmt_qty(p.stock_qty)})"
             )
 
-    t = Transfer(client_id=client_id, status="pending", owner_comment=comment, created_at=now())
+    t = Transfer(client_id=client_id, status="pending", direction=direction, owner_comment=comment, created_at=now())
     for pid, q, price in parsed:
         p = products[pid]
         unit_price = money(price, "Цена") if price not in (None, "") else Decimal(p.price)
@@ -77,9 +88,9 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
     db.add(t)
     db.flush()
     add_history(db, client_id, "transfer_created", "owner",
-                f"Передача №{t.id} на {totals_text(t.items)} — ждёт подтверждения клиента",
+                f"{_name(t)} на {totals_text(t.items)} — ждёт подтверждения клиента",
                 comment, "transfer", t.id,
-                text_uz=f"Tovar berish №{t.id}, {totals_text(t.items, 'uz')} — mijoz tasdig‘ini kutmoqda")
+                text_uz=f"{_name(t, 'uz')}, {totals_text(t.items, 'uz')} — mijoz tasdig‘ini kutmoqda")
     db.commit()
     return t
 
@@ -109,7 +120,19 @@ def client_decide(db: Session, transfer_id: int, client_id: int, accept: bool, c
         d = Decision(t, False)
         db.rollback()
         return d
-    if accept:
+    if accept and t.direction == "in":
+        # покупка у клиента: товар приходит на склад, долг клиента уменьшается (или владелец становится должен)
+        products = lock_products(db, [i.product_id for i in t.items])
+        for i in t.items:
+            apply_movement(db, products[i.product_id], Decimal(i.qty), "purchase",
+                           source_key=f"purchase_item:{i.id}", comment=f"Покупка №{t.id} у клиента", actor="client")
+        for cur, total in ledger.sum_by_currency((i.currency, Decimal(i.line_total)) for i in t.items).items():
+            ledger.post(db, t.client_id, cur, -total, "purchase", f"purchase:{t.id}:{cur}")
+        t.status = "confirmed"
+        text = f"Клиент подтвердил продажу владельцу (покупка №{t.id}) на {totals_text(t.items)}"
+        text_uz = f"Mijoz egasiga sotganini tasdiqladi (xarid №{t.id}): {totals_text(t.items, 'uz')}"
+        kind = "transfer_confirmed"
+    elif accept:
         products = lock_products(db, [i.product_id for i in t.items])
         for i in t.items:
             apply_movement(db, products[i.product_id], -Decimal(i.qty), "transfer",
@@ -122,8 +145,8 @@ def client_decide(db: Session, transfer_id: int, client_id: int, accept: bool, c
         kind = "transfer_confirmed"
     else:
         t.status = "rejected"
-        text = f"Клиент отказался от передачи №{t.id}"
-        text_uz = f"Mijoz tovar berish №{t.id} dan voz kechdi"
+        text = f"Клиент отклонил: {_name(t).lower()}"
+        text_uz = f"Mijoz rad etdi: {_name(t, 'uz')}"
         kind = "transfer_rejected"
     t.client_comment = comment
     t.decided_at = now()
@@ -140,11 +163,11 @@ def cancel_transfer(db: Session, transfer_id: int, comment: str | None = None) -
         db.rollback()
         if d.status == "cancelled":
             return d
-        raise DomainError("Отменить можно только передачу, которую клиент ещё не подтвердил")
+        raise DomainError("Отменить можно только то, что клиент ещё не подтвердил")
     t.status = "cancelled"
     t.decided_at = now()
-    add_history(db, t.client_id, "transfer_cancelled", "owner", f"Владелец отменил передачу №{t.id}",
-                comment, "transfer", t.id, text_uz=f"Egasi tovar berish №{t.id} ni bekor qildi")
+    add_history(db, t.client_id, "transfer_cancelled", "owner", f"Владелец отменил: {_name(t).lower()}",
+                comment, "transfer", t.id, text_uz=f"Egasi bekor qildi: {_name(t, 'uz')}")
     db.commit()
     return Decision(t, True)
 

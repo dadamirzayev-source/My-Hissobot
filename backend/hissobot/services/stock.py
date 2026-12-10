@@ -32,7 +32,7 @@ def reserved_map(db: Session, product_ids=None) -> dict[int, Decimal]:
     q = (
         select(TransferItem.product_id, func.coalesce(func.sum(TransferItem.qty), 0))
         .join(Transfer, Transfer.id == TransferItem.transfer_id)
-        .where(Transfer.status == "pending")
+        .where(Transfer.status == "pending", Transfer.direction == "out")
         .group_by(TransferItem.product_id)
     )
     if product_ids is not None:

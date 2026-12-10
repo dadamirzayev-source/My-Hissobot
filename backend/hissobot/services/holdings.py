@@ -55,7 +55,7 @@ def client_holdings(db: Session, client_id: int, only_on_hand: bool = True) -> l
     rows = db.execute(
         select(TransferItem, Transfer.decided_at)
         .join(Transfer, Transfer.id == TransferItem.transfer_id)
-        .where(Transfer.client_id == client_id, Transfer.status == "confirmed")
+        .where(Transfer.client_id == client_id, Transfer.status == "confirmed", Transfer.direction == "out")
         .order_by(Transfer.decided_at, TransferItem.id)
     ).all()
     approved = _returned(db, "approved", client_id)
@@ -80,7 +80,7 @@ def on_hand_by_product(db: Session) -> dict[int, Decimal]:
         db.execute(
             select(TransferItem.product_id, func.sum(TransferItem.qty))
             .join(Transfer, Transfer.id == TransferItem.transfer_id)
-            .where(Transfer.status == "confirmed")
+            .where(Transfer.status == "confirmed", Transfer.direction == "out")
             .group_by(TransferItem.product_id)
         ).all()
     )

@@ -133,7 +133,7 @@ class Product(Base):
 class StockMovement(Base):
     __tablename__ = "stock_movements"
     __table_args__ = (
-        CheckConstraint("kind IN ('restock','transfer','return','adjustment')", name="stock_kind"),
+        CheckConstraint("kind IN ('restock','transfer','return','adjustment','purchase')", name="stock_kind"),
         CheckConstraint("qty_change <> 0", name="stock_nonzero"),
     )
 
@@ -150,15 +150,19 @@ class StockMovement(Base):
 
 
 class Transfer(Base):
-    """Передача товара клиенту. Меняет склад и долг только после подтверждения клиентом."""
+    """Передача товара. direction='out' — владелец отдал клиенту (долг клиента растёт),
+    'in' — владелец купил у клиента (товар приходит на склад, долг клиента уменьшается / владелец должен).
+    Меняет склад и баланс только после подтверждения клиентом."""
 
     __tablename__ = "transfers"
     __table_args__ = (
         CheckConstraint("status IN ('pending','confirmed','rejected','cancelled')", name="transfer_status"),
+        CheckConstraint("direction IN ('out','in')", name="transfer_direction"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    direction: Mapped[str] = mapped_column(String(3), default="out", server_default="out")
     status: Mapped[str] = mapped_column(String(10), default="pending")
     owner_comment: Mapped[str | None] = mapped_column(Text)
     client_comment: Mapped[str | None] = mapped_column(Text)
@@ -249,13 +253,36 @@ class PaymentRequest(Base):
     client: Mapped[Client] = relationship()
 
 
+class Payout(Base):
+    """Владелец отдал деньги клиенту. Баланс меняется после подтверждения клиентом."""
+
+    __tablename__ = "payouts"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','confirmed','rejected','cancelled')", name="payout_status"),
+        CheckConstraint(CUR_CHECK, name="payout_currency"),
+        CheckConstraint("amount > 0", name="payout_amount_pos"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    owner_comment: Mapped[str | None] = mapped_column(Text)
+    client_comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    client: Mapped[Client] = relationship()
+
+
 class LedgerEntry(Base):
     """Движение по балансу клиента. amount > 0 — долг растёт, < 0 — уменьшается."""
 
     __tablename__ = "ledger_entries"
     __table_args__ = (
         CheckConstraint(CUR_CHECK, name="ledger_currency"),
-        CheckConstraint("kind IN ('transfer','payment','return','adjustment')", name="ledger_kind"),
+        CheckConstraint("kind IN ('transfer','payment','return','adjustment','purchase','payout')", name="ledger_kind"),
         Index("ix_ledger_client_currency", "client_id", "currency"),
     )
 

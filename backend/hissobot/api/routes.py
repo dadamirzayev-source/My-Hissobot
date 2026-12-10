@@ -8,13 +8,14 @@ from hissobot.api import schemas as sc
 from hissobot.api import serialize as js
 from hissobot.db import get_db
 from hissobot.errors import DomainError
-from hissobot.models import Client, Owner, PaymentRequest, ReturnRequest, Transfer
+from hissobot.models import Client, Owner, PaymentRequest, Payout, ReturnRequest, Transfer
 from hissobot.services import (
     auth,
     catalog,
     clients,
     ledger,
     payments,
+    payouts,
     rates,
     reports,
     returns,
@@ -95,7 +96,7 @@ def dashboard(db: Session = Depends(get_db)):
     return {
         "debt": js.money_map(debt), "prepaid": js.money_map(prepaid),
         "pending_payments": count(PaymentRequest), "pending_returns": count(ReturnRequest),
-        "pending_transfers": count(Transfer),
+        "pending_transfers": count(Transfer), "pending_payouts": count(Payout),
         "rate": {"usd_uzs": js.m(rate.usd_uzs), "date": rate.on_date.isoformat()} if rate else None,
     }
 
@@ -222,6 +223,32 @@ def record_payment(client_id: int, body: sc.PaymentIn, request: Request, bg: Bac
     return js.payment(p)
 
 
+# ---------- владелец отдал деньги клиенту ----------
+
+@api.post("/clients/{client_id}/payouts")
+def create_payout(client_id: int, body: sc.PaymentIn, request: Request, bg: BackgroundTasks,
+                  db: Session = Depends(get_db)):
+    p = payouts.create(db, client_id, body.amount, body.currency, body.comment)
+    bg.add_task(notifier(request).payout_created, p.id)
+    return js.payout(p, clients.get_client(db, client_id).name)
+
+
+@api.get("/payouts")
+def payout_list(status: str | None = None, client_id: int | None = None, db: Session = Depends(get_db)):
+    names = _names(db)
+    return [js.payout(p, names.get(p.client_id)) for p in payouts.list_payouts(db, client_id, status)]
+
+
+@api.post("/payouts/{payout_id}/cancel")
+def cancel_payout(payout_id: int, body: sc.CommentIn, request: Request, bg: BackgroundTasks,
+                  db: Session = Depends(get_db)):
+    d = payouts.cancel(db, payout_id, body.comment)
+    if d.changed:
+        bg.add_task(notifier(request).payout_cancelled, payout_id)
+    p = payouts.get(db, payout_id)
+    return {"changed": d.changed, "payout": js.payout(p, _names(db).get(p.client_id))}
+
+
 # ---------- передачи ----------
 
 def _names(db: Session) -> dict[int, str]:
@@ -230,7 +257,8 @@ def _names(db: Session) -> dict[int, str]:
 
 @api.post("/transfers")
 def create_transfer(body: sc.TransferIn, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db)):
-    t = transfers.create_transfer(db, body.client_id, [i.model_dump() for i in body.items], body.comment)
+    t = transfers.create_transfer(db, body.client_id, [i.model_dump() for i in body.items], body.comment,
+                                  body.direction)
     bg.add_task(notifier(request).transfer_created, t.id)
     return js.transfer(t, clients.get_client(db, t.client_id).name)
 

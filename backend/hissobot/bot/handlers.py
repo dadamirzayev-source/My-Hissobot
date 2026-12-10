@@ -15,13 +15,16 @@ from hissobot.bot.notifier import (
     in_db,
     kb,
     payment_for_owner,
+    payout_buttons,
+    payout_for_client,
     return_for_owner,
+    transfer_buttons,
     transfer_for_client,
 )
 from hissobot.errors import DomainError
 from hissobot.models import Client
 from hissobot.money import fmt_money, fmt_qty
-from hissobot.services import auth, clients, ledger, payments, reports, returns, stock, transfers
+from hissobot.services import auth, clients, ledger, payments, payouts, reports, returns, stock, transfers
 from hissobot.services.comments import add_decision_comment
 from hissobot.services.holdings import client_holdings
 from hissobot.services.notify import Notifier
@@ -180,7 +183,7 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         try:
             if action == "cmt" and comment:
                 ref_type, rid = data["ref_type"], data["id"]
-                need = "client" if ref_type == "transfer" else "owner"
+                need = "client" if ref_type in ("transfer", "payout") else "owner"
                 if role != need:
                     raise DomainError("Нет доступа")
                 await in_db(lambda db: add_decision_comment(db, ref_type, rid, comment,
@@ -206,22 +209,31 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
 
     # ---------- кнопки решений ----------
 
-    @r.callback_query(F.data.regexp(r"^(t|p|r):(ok|no):\d+$"))
+    @r.callback_query(F.data.regexp(r"^(t|p|r|o):(ok|no):\d+$"))
     async def decision(cb: CallbackQuery, state: FSMContext):
         """Решение применяется сразу по кнопке; комментарий можно дописать следом."""
         await state.clear()
         kind, verdict, sid = cb.data.split(":")
         rid, ok = int(sid), verdict == "ok"
         role, client_id, lang = await who3(cb.from_user.id)
-        need = "client" if kind == "t" else "owner"
+        need = "client" if kind in ("t", "o") else "owner"
         if role != need:
             await cb.answer(t(lang, "no_access"), show_alert=True)
             return
         try:
             if kind == "t":
-                d = await in_db(lambda db: transfers.client_decide(db, rid, client_id, ok))
-                done = t(lang, "transfer_ok") if ok else t(lang, "transfer_no")
+                def decide_t(db):
+                    dd = transfers.client_decide(db, rid, client_id, ok)
+                    return dd, dd.obj.direction
+
+                d, direction = await in_db(decide_t)
+                pre = "purchase" if direction == "in" else "transfer"
+                done = t(lang, f"{pre}_ok") if ok else t(lang, f"{pre}_no")
                 ref_type, notify = "transfer", notifier.transfer_decided
+            elif kind == "o":
+                d = await in_db(lambda db: payouts.client_decide(db, rid, client_id, ok))
+                done = t(lang, "payout_ok") if ok else t(lang, "payout_no")
+                ref_type, notify = "payout", notifier.payout_decided
             elif kind == "p":
                 d = await in_db(lambda db: payments.owner_decide(db, rid, ok))
                 done = "✅ Оплата подтверждена" if ok else "❌ Оплата отклонена"
@@ -241,10 +253,10 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         await cb.message.edit_text(f"{cb.message.html_text}\n\n<b>{done}</b>")
         await notify(rid)
         extra = ""
-        if kind == "t" and ok:
+        if kind in ("t", "o") and ok:
             bal = await in_db(lambda db: ledger.balance(db, client_id))
             extra = f"\n\n{t(lang, 'your_balance')}\n{tx.balance_block(bal, lang)}"
-        elif kind != "t":
+        elif kind in ("p", "r"):
             extra = " Клиент получил уведомление."
         await state.set_state(Flow.comment)
         await state.update_data(action="cmt", ref_type=ref_type, id=rid)
@@ -385,16 +397,17 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
             return
 
         def f(db):
-            return reports.pending(db, cid), [(x.id, transfer_for_client(db, x, lang)) for x in
-                                              transfers.list_transfers(db, cid, "pending")]
+            trs = [(transfer_for_client(db, x, lang), transfer_buttons(x, lang))
+                   for x in transfers.list_transfers(db, cid, "pending")]
+            pos = [(payout_for_client(x, lang), payout_buttons(x, lang)) for x in payouts.list_payouts(db, cid, "pending")]
+            return reports.pending(db, cid), trs + pos
 
-        pend, trs = await in_db(f)
-        if not (pend["payments"] or pend["returns"] or trs):
+        pend, asks = await in_db(f)
+        if not (pend["payments"] or pend["returns"] or asks):
             await m.answer(t(lang, "no_requests"))
             return
-        for tid, text in trs:
-            await m.answer(text, reply_markup=kb([(t(lang, "btn_received"), f"t:ok:{tid}"),
-                                                  (t(lang, "btn_refuse"), f"t:no:{tid}")]))
+        for text, markup in asks:
+            await m.answer(text, reply_markup=markup)
         for p in pend["payments"]:
             await m.answer(t(lang, "req_payment", id=p.id, amount=fmt_money(p.amount, p.currency, lang)),
                            reply_markup=kb([(t(lang, "btn_cancel_req"), f"cp:{p.id}")]))
@@ -435,13 +448,13 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         def f(db):
             ps = [(p.id, payment_for_owner(db, p)) for p in payments.list_requests(db, "pending")]
             rs = [(x.id, return_for_owner(db, x)) for x in returns.list_requests(db, "pending")]
-            waiting = len(transfers.list_transfers(db, status="pending"))
+            waiting = len(transfers.list_transfers(db, status="pending")) + len(payouts.list_payouts(db, status="pending"))
             return ps, rs, waiting
 
         ps, rs, waiting = await in_db(f)
         if not ps and not rs:
             await m.answer("Новых заявок на оплату и возврат нет." +
-                           (f"\nПередач, ждущих подтверждения клиентов: {waiting}." if waiting else ""))
+                           (f"\nЖдут подтверждения клиентов: {waiting}." if waiting else ""))
             return
         for pid, text in reversed(ps):
             await m.answer(text, reply_markup=kb([("✅ Подтвердить", f"p:ok:{pid}"), ("❌ Отклонить", f"p:no:{pid}")]))
@@ -466,7 +479,8 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         for cid, name, bal in rows[:50]:
             debt = ", ".join(fmt_money(v, c) for c, v in sorted(bal.items()) if v != 0) or "0"
             buttons.append([(f"{name[:30]} · {debt}", f"oc:{cid}")])
-        await m.answer("👥 Клиенты (баланс: плюс — долг клиента):", reply_markup=kb(*buttons))
+        await m.answer("👥 Клиенты (баланс: плюс — клиент должен вам, минус — вы должны клиенту):",
+                       reply_markup=kb(*buttons))
 
     @r.callback_query(F.data.startswith("oc:"))
     async def o_client(cb: CallbackQuery):
@@ -479,7 +493,7 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         def f(db):
             c = clients.get_client(db, cid)
             rep = reports.client_report(db, cid, 10)
-            return tx.report_text(c.name, rep) + "\n\n" + tx.history_text(rep["history"], 10)
+            return tx.report_text(c.name, rep, owner=True) + "\n\n" + tx.history_text(rep["history"], 10)
 
         await cb.message.answer(await in_db(f))
         await cb.answer()
