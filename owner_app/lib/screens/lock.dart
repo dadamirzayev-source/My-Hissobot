@@ -85,7 +85,7 @@ class _LockScreenState extends State<LockScreen> {
     }
     _errors++;
     if (_errors >= 5) {
-      await Api.i.clearSession();
+      await Api.i.clearSession(forgetPin: true);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
       return;

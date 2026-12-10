@@ -49,9 +49,12 @@ class _LoginScreenState extends State<LoginScreen> {
         if (status == 'approved' && st['token'] != null) {
           t.cancel();
           await Api.i.saveSession(srv, st['token']);
+          // PIN уже есть — сразу в приложение (в следующий раз: отпечаток или PIN); нет — придумать PIN
+          final hasPin = await Api.i.readSecret('pin') != null;
           if (!mounted) return;
           Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const LockScreen(next: HomeScreen(), setup: true)), (_) => false);
+              MaterialPageRoute(builder: (_) => hasPin ? const HomeScreen() : const LockScreen(next: HomeScreen(), setup: true)),
+              (_) => false);
         } else if (status != 'pending' || DateTime.now().difference(started).inMinutes >= 3) {
           t.cancel();
           if (!mounted) return;

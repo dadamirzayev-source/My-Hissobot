@@ -26,8 +26,8 @@ class Api {
   void Function()? onUnauthorized;
 
   Future<void> load() async {
-    server = await _store.read(key: 'server') ?? defaultServer;
-    token = await _store.read(key: 'token');
+    server = await readSecret('server') ?? defaultServer;
+    token = await readSecret('token');
   }
 
   Future<void> saveSession(String srv, String tok) async {
@@ -37,13 +37,21 @@ class Api {
     await _store.write(key: 'token', value: tok);
   }
 
-  Future<void> clearSession() async {
+  /// Сбросить вход. PIN (а с ним и вход по отпечатку) сохраняется, чтобы после
+  /// повторного входа не настраивать всё заново; forgetPin — только после 5 неверных PIN.
+  Future<void> clearSession({bool forgetPin = false}) async {
     token = null;
     await _store.delete(key: 'token');
-    await _store.delete(key: 'pin');
+    if (forgetPin) await _store.delete(key: 'pin');
   }
 
-  Future<String?> readSecret(String k) => _store.read(key: k);
+  Future<String?> readSecret(String k) async {
+    try {
+      return await _store.read(key: k);
+    } catch (_) {
+      return null; // хранилище не прочиталось — попросим войти / задать PIN заново
+    }
+  }
   Future<void> writeSecret(String k, String v) => _store.write(key: k, value: v);
 
   String url(String path) => path.startsWith('http') ? path : '$server$path';
