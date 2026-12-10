@@ -38,6 +38,9 @@ class Owner(Base):
     name: Mapped[str] = mapped_column(String(100), default="Владелец")
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    # пароль из OWNER_PASSWORD, который уже применён: чтобы перезапуск сервера
+    # не затирал пароль, сменённый в боте (а новый пароль в .env — применялся)
+    env_password_hash: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

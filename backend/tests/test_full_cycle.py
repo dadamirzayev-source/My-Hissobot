@@ -267,3 +267,44 @@ async def test_client_language(api, db, tg, notifier):
     assert db.get(Client, cl["id"]).lang == "ru"
     await me.say(t("ru", "btn_balance"))
     assert "Bobur" in session.texts(7007)[-1]
+
+
+async def test_owner_changes_password_in_bot(api, db, tg, owner):
+    from aiogram.methods import DeleteMessage
+
+    from hissobot.services import auth
+
+    session, user = tg
+    me = user(OWNER_TG)
+    await me.say("🔑 Сменить пароль")
+    assert "новый пароль" in session.texts(OWNER_TG)[-1]
+    await me.say("123")  # слишком короткий
+    assert "слишком короткий" in session.texts(OWNER_TG)[-1]
+    await me.say("Novyi2026")
+    assert "Пароль изменён" in session.texts(OWNER_TG)[-1]
+    assert any(isinstance(x, DeleteMessage) for x in session.sent)  # сообщение с паролем удалено
+    db.expire_all()
+    assert auth.verify_password("Novyi2026", owner.password_hash)
+    assert not auth.verify_password("secret", owner.password_hash)
+    # клиент не может сменить пароль владельца
+    await user(5555).say("🔑 Сменить пароль")
+    assert "владельца" in session.texts(5555)[-1]
+
+
+def test_restart_keeps_password_changed_in_bot(db, owner, monkeypatch):
+    from hissobot.config import settings
+    from hissobot.services import auth
+
+    monkeypatch.setattr(settings, "owner_telegram_ids", {OWNER_TG})
+    monkeypatch.setattr(settings, "owner_password", "fromenv1")
+    auth.bootstrap_owners(db)  # первый запуск: пароль из .env
+    db.expire_all()
+    assert auth.verify_password("fromenv1", owner.password_hash)
+    auth.change_password(db, OWNER_TG, "frombot22")
+    auth.bootstrap_owners(db)  # перезапуск с тем же .env — пароль из бота остаётся
+    db.expire_all()
+    assert auth.verify_password("frombot22", owner.password_hash)
+    monkeypatch.setattr(settings, "owner_password", "newenv33")
+    auth.bootstrap_owners(db)  # новый пароль в .env — применяется
+    db.expire_all()
+    assert auth.verify_password("newenv33", owner.password_hash)

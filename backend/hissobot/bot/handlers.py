@@ -2,7 +2,7 @@
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
-from aiogram.filters import CommandObject, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -33,8 +33,8 @@ from hissobot.services.notify import Notifier
 C_BAL, C_GOODS, C_HIST = both("btn_balance"), both("btn_goods"), both("btn_history")
 C_PAY, C_RET, C_REQ, C_LANG = both("btn_pay"), both("btn_return"), both("btn_requests"), both("btn_lang")
 # кнопки владельца
-O_REQ, O_CLIENTS, O_STOCK = "🔔 Заявки", "👥 Клиенты", "📦 Склад"
-BUTTONS = C_BAL | C_GOODS | C_HIST | C_PAY | C_RET | C_REQ | C_LANG | {O_REQ, O_CLIENTS, O_STOCK}
+O_REQ, O_CLIENTS, O_STOCK, O_PASS = "🔔 Заявки", "👥 Клиенты", "📦 Склад", "🔑 Сменить пароль"
+BUTTONS = C_BAL | C_GOODS | C_HIST | C_PAY | C_RET | C_REQ | C_LANG | {O_REQ, O_CLIENTS, O_STOCK, O_PASS}
 
 
 def client_menu(lang: str | None) -> ReplyKeyboardMarkup:
@@ -58,6 +58,7 @@ def cancel_kb(lang=None):
     return kb([(t(lang, "btn_cancel"), "cancel")])
 OWNER_MENU = ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
     [KeyboardButton(text=O_REQ)], [KeyboardButton(text=O_CLIENTS), KeyboardButton(text=O_STOCK)],
+    [KeyboardButton(text=O_PASS)],
 ])
 
 
@@ -65,6 +66,7 @@ class Flow(StatesGroup):
     comment = State()
     pay_amount = State()
     ret_qty = State()
+    new_password = State()
 
 
 async def who3(tg_id: int) -> tuple[str | None, int | None, str]:
@@ -513,6 +515,37 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
             lines.append(f"• {tx.e(p.name)}: {fmt_qty(x['stock'])} / {fmt_qty(x['reserved'])} / "
                          f"{fmt_qty(x['at_clients'])} {tx.e(p.unit)}")
         await m.answer("\n".join(lines))
+
+    @r.message(F.text == O_PASS)
+    @r.message(Command("password"))
+    async def o_password(m: Message, state: FSMContext):
+        await state.clear()
+        if not await owner_only(m):
+            return
+        await state.set_state(Flow.new_password)
+        await m.answer("🔑 Напишите новый пароль для входа в приложение одним сообщением "
+                       f"(не меньше {auth.MIN_PASSWORD} символов, без пробелов).\n"
+                       "Сообщение с паролем я сразу удалю из чата.", reply_markup=cancel_kb())
+
+    @r.message(Flow.new_password, F.text, ~F.text.in_(BUTTONS))
+    async def o_password_set(m: Message, state: FSMContext):
+        role, _ = await who(m.from_user.id)
+        if role != "owner":
+            await state.clear()
+            return
+        try:
+            await m.delete()  # не оставляем пароль в переписке
+        except Exception:  # noqa: BLE001 — старое сообщение или нет прав: не страшно
+            pass
+        try:
+            await in_db(lambda db: auth.change_password(db, m.from_user.id, m.text))
+        except DomainError as err:
+            await m.answer(f"⚠️ {tx.e(err.message)}\nНапишите другой пароль или нажмите «Отмена».",
+                           reply_markup=cancel_kb())
+            return
+        await state.clear()
+        await m.answer("✅ Пароль изменён. Входите в приложение с новым паролем. "
+                       "Уже открытое приложение продолжит работать.", reply_markup=OWNER_MENU)
 
     @r.message(F.text)
     async def fallback(m: Message, state: FSMContext):

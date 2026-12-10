@@ -41,8 +41,28 @@ def bootstrap_owners(db: Session) -> None:
         if o is None:
             o = Owner(telegram_id=tg, name="Владелец")
             db.add(o)
-        if settings.owner_password and not verify_password(settings.owner_password, o.password_hash):
-            o.password_hash = hash_password(settings.owner_password)
+        pw = settings.owner_password
+        if pw and not verify_password(pw, o.env_password_hash):
+            # в .env новый пароль (или первый запуск) — применяем его один раз
+            o.password_hash = hash_password(pw)
+            o.env_password_hash = hash_password(pw)
+    db.commit()
+
+
+MIN_PASSWORD = 6
+
+
+def change_password(db: Session, telegram_id: int, new_password: str) -> None:
+    """Смена пароля владельцем из бота (личность подтверждена его Telegram-аккаунтом)."""
+    pw = (new_password or "").strip()
+    if len(pw) < MIN_PASSWORD:
+        raise DomainError(f"Пароль слишком короткий: нужно не меньше {MIN_PASSWORD} символов")
+    if len(pw) > 100 or any(c.isspace() for c in pw):
+        raise DomainError("Пароль не должен содержать пробелов и быть длиннее 100 символов")
+    o = db.scalars(select(Owner).where(Owner.telegram_id == telegram_id).with_for_update()).first()
+    if o is None:
+        raise DomainError("Нет доступа")
+    o.password_hash = hash_password(pw)
     db.commit()
 
 

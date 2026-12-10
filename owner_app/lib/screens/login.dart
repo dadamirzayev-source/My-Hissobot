@@ -94,9 +94,13 @@ class _LoginScreenState extends State<LoginScreen> {
             const Center(child: CircularProgressIndicator()),
             const SizedBox(height: 16),
             Text(_waiting!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
-          ] else
+          ] else ...[
             FilledButton(onPressed: _busy ? null : _login, child: const Padding(
               padding: EdgeInsets.all(12), child: Text('Войти'))),
+            const SizedBox(height: 16),
+            const Text('Забыли пароль? В Telegram-боте нажмите «🔑 Сменить пароль» и задайте новый.',
+                textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 13)),
+          ],
         ]),
       ),
     );
