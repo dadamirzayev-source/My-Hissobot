@@ -37,32 +37,53 @@ class _ClientCardState extends State<ClientCard> {
     final r = await guard(context, () => Api.i.post('/api/clients/${widget.id}/invite'));
     if (r == null || !mounted) return;
     final link = r['link'] ?? 'start=inv_${r['token']}';
+    void copy(BuildContext ctx) {
+      Clipboard.setData(ClipboardData(text: link));
+      Navigator.pop(ctx);
+      showOk(context, 'Ссылка скопирована');
+    }
+
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Приглашение в Telegram'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('Отправьте эту ссылку клиенту. Она одноразовая и действует 7 дней.'),
           const SizedBox(height: 12),
-          SelectableText(link, style: const TextStyle(fontWeight: FontWeight.w600)),
-        ]),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: link));
-              Navigator.pop(ctx);
-              showOk(context, 'Ссылка скопирована');
-            },
-            child: const Text('Копировать'),
+          // ссылка в рамке; нажатие по ней тоже копирует
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => copy(ctx),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+              decoration: BoxDecoration(
+                color: const Color(0x990B1834),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: Row(children: [
+                Expanded(child: Text(link, style: const TextStyle(fontWeight: FontWeight.w600))),
+                const Icon(Icons.copy_rounded, color: AppColors.accentLight),
+              ]),
+            ),
           ),
-          FilledButton(
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => copy(ctx),
+            icon: const Icon(Icons.copy_rounded),
+            label: const Padding(padding: EdgeInsets.all(10), child: Text('Копировать ссылку')),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
               SharePlus.instance.share(ShareParams(text: 'Подключитесь к учёту MY HISSOBOT: $link'));
             },
-            child: const Text('Отправить'),
+            icon: const Icon(Icons.send_rounded),
+            label: const Padding(padding: EdgeInsets.all(10), child: Text('Отправить в Telegram')),
           ),
-        ],
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть'))],
       ),
     );
   }
