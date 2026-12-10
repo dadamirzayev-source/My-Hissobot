@@ -21,6 +21,7 @@ from hissobot.errors import DomainError
 from hissobot.models import Client
 from hissobot.money import fmt_money, fmt_qty
 from hissobot.services import auth, clients, ledger, payments, reports, returns, stock, transfers
+from hissobot.services.comments import add_decision_comment
 from hissobot.services.holdings import client_holdings
 from hissobot.services.notify import Notifier
 
@@ -130,36 +131,18 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         action = data.get("action")
         role, client_id = await who(tg_id)
         try:
-            if action in ("t_ok", "t_no") and role == "client":
-                tid = data["id"]
-                d = await in_db(lambda db: transfers.client_decide(db, tid, client_id, action == "t_ok", comment))
-                if not d.changed:
-                    await msg.answer(f"Эта передача уже обработана: {tx.STATUS.get(d.status, d.status)}.")
-                else:
-                    await notifier.transfer_decided(tid)
-                    if action == "t_ok":
-                        bal = await in_db(lambda db: ledger.balance(db, client_id))
-                        await msg.answer(f"✅ Получение подтверждено.\n\nВаш баланс:\n{tx.balance_block(bal)}",
-                                         reply_markup=CLIENT_MENU)
-                    else:
-                        await msg.answer("Вы отказались от передачи. Владелец получил уведомление.",
-                                         reply_markup=CLIENT_MENU)
-            elif action in ("p_ok", "p_no") and role == "owner":
-                pid = data["id"]
-                d = await in_db(lambda db: payments.owner_decide(db, pid, action == "p_ok", comment))
-                if d.changed:
-                    await notifier.payment_decided(pid)
-                    await msg.answer(f"Готово: оплата №{pid} {'подтверждена' if action == 'p_ok' else 'отклонена'}.")
-                else:
-                    await msg.answer(f"Заявка №{pid} уже обработана: {tx.STATUS.get(d.status, d.status)}.")
-            elif action in ("r_ok", "r_no") and role == "owner":
-                rid = data["id"]
-                d = await in_db(lambda db: returns.owner_decide(db, rid, action == "r_ok", comment))
-                if d.changed:
-                    await notifier.return_decided(rid)
-                    await msg.answer(f"Готово: возврат №{rid} {'принят' if action == 'r_ok' else 'отклонён'}.")
-                else:
-                    await msg.answer(f"Заявка №{rid} уже обработана: {tx.STATUS.get(d.status, d.status)}.")
+            if action == "cmt" and comment:
+                ref_type, rid = data["ref_type"], data["id"]
+                need = "client" if ref_type == "transfer" else "owner"
+                if role != need:
+                    raise DomainError("Нет доступа")
+                await in_db(lambda db: add_decision_comment(db, ref_type, rid, comment,
+                                                             client_id if role == "client" else None))
+                await notifier.comment_added(f"{ref_type}:{rid}")
+                await msg.answer("💬 Комментарий сохранён и отправлен.",
+                                 reply_markup=CLIENT_MENU if role == "client" else OWNER_MENU)
+            elif action == "cmt":
+                await msg.answer("Хорошо, без комментария.", reply_markup=CLIENT_MENU if role == "client" else OWNER_MENU)
             elif action == "pay_new" and role == "client":
                 p = await in_db(lambda db: payments.create_request(db, client_id, data["amount"], data["currency"], comment))
                 await notifier.payment_created(p.id)
@@ -180,15 +163,48 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
 
     @r.callback_query(F.data.regexp(r"^(t|p|r):(ok|no):\d+$"))
     async def decision(cb: CallbackQuery, state: FSMContext):
+        """Решение применяется сразу по кнопке; комментарий можно дописать следом."""
+        await state.clear()
         kind, verdict, sid = cb.data.split(":")
+        rid, ok = int(sid), verdict == "ok"
         role, client_id = await who(cb.from_user.id)
         need = "client" if kind == "t" else "owner"
         if role != need:
             await cb.answer("Нет доступа", show_alert=True)
             return
+        try:
+            if kind == "t":
+                d = await in_db(lambda db: transfers.client_decide(db, rid, client_id, ok))
+                done = "✅ Получение подтверждено" if ok else "❌ Вы отказались от передачи"
+                ref_type, notify = "transfer", notifier.transfer_decided
+            elif kind == "p":
+                d = await in_db(lambda db: payments.owner_decide(db, rid, ok))
+                done = "✅ Оплата подтверждена" if ok else "❌ Оплата отклонена"
+                ref_type, notify = "payment", notifier.payment_decided
+            else:
+                d = await in_db(lambda db: returns.owner_decide(db, rid, ok))
+                done = "✅ Возврат принят" if ok else "❌ Возврат отклонён"
+                ref_type, notify = "return", notifier.return_decided
+        except DomainError as err:
+            await cb.answer(err.message, show_alert=True)
+            return
         await cb.answer()
-        await cb.message.edit_reply_markup(reply_markup=None)
-        await ask_comment(cb, state, f"{kind}_{verdict}", id=int(sid))
+        if not d.changed:
+            await cb.message.edit_reply_markup(reply_markup=None)
+            await cb.message.answer(f"Заявка №{rid} уже обработана: {tx.STATUS.get(d.status, d.status)}.")
+            return
+        await cb.message.edit_text(f"{cb.message.html_text}\n\n<b>{done}</b>")
+        await notify(rid)
+        extra = ""
+        if kind == "t" and ok:
+            bal = await in_db(lambda db: ledger.balance(db, client_id))
+            extra = f"\n\nВаш баланс:\n{tx.balance_block(bal)}"
+        elif kind != "t":
+            extra = " Клиент получил уведомление."
+        await state.set_state(Flow.comment)
+        await state.update_data(action="cmt", ref_type=ref_type, id=rid)
+        await cb.message.answer(f"{done}.{extra}\n\nЕсли нужно, напишите комментарий одним сообщением "
+                                "(он сохранится в истории), или нажмите «Без комментария».", reply_markup=SKIP_KB)
 
     @r.callback_query(F.data.regexp(r"^lg:(ok|no):"))
     async def login_decision(cb: CallbackQuery):

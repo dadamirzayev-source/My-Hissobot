@@ -122,8 +122,11 @@ class TelegramNotifier(Notifier):
             if p.created_by == "owner":
                 head = f"💵 Владелец записал вашу оплату {fmt_money(p.amount, p.currency)}"
             else:
-                verb = "✅ подтвердил" if p.status == "approved" else "❌ отклонил"
-                head = f"Владелец {verb} оплату {fmt_money(p.amount, p.currency)} (заявка №{p.id})"
+                if p.status == "approved":
+                    head = f"✅ Владелец подтвердил оплату {fmt_money(p.amount, p.currency)} (заявка №{p.id})"
+                else:
+                    head = (f"❌ Владелец отклонил оплату {fmt_money(p.amount, p.currency)} (заявка №{p.id}). "
+                            "Заявка закрыта, баланс не изменился")
             return c.telegram_id, (f"{head}{tx.comment_line('Комментарий владельца', p.owner_comment)}\n\n"
                                    f"Ваш баланс:\n{tx.balance_block(ledger.balance(db, c.id))}")
 
@@ -138,8 +141,9 @@ class TelegramNotifier(Notifier):
         def build(db):
             r = returns.get(db, return_id)
             c = db.get(Client, r.client_id)
-            verb = "✅ принял" if r.status == "approved" else "❌ отклонил"
-            return c.telegram_id, (f"Владелец {verb} возврат №{r.id}: {returns.describe(r)}"
+            verb = "✅ Владелец принял" if r.status == "approved" else "❌ Владелец отклонил"
+            tail = "" if r.status == "approved" else ". Заявка закрыта, товар остаётся у вас"
+            return c.telegram_id, (f"{verb} возврат №{r.id}: {returns.describe(r)}{tail}"
                                    f"{tx.comment_line('Комментарий владельца', r.owner_comment)}\n\n"
                                    f"Ваш баланс:\n{tx.balance_block(ledger.balance(db, c.id))}")
 
@@ -155,3 +159,23 @@ class TelegramNotifier(Notifier):
 
         chat, text = await in_db(build)
         await self._send(chat, text, kb([("✅ Разрешить", f"lg:ok:{request_id}"), ("⛔ Запретить", f"lg:no:{request_id}")]))
+
+    async def comment_added(self, ref: str) -> None:
+        kind, sid = ref.split(":")
+        rid = int(sid)
+
+        def build(db):
+            if kind == "transfer":
+                t = transfers.get_transfer(db, rid)
+                c = db.get(Client, t.client_id)
+                return None, f"💬 Клиент <b>{tx.e(c.name)}</b> о передаче №{t.id}: <i>{tx.e(t.client_comment)}</i>"
+            obj = payments.get(db, rid) if kind == "payment" else returns.get(db, rid)
+            c = db.get(Client, obj.client_id)
+            what = "оплате" if kind == "payment" else "возврату"
+            return c.telegram_id, f"💬 Комментарий владельца к {what} №{rid}: <i>{tx.e(obj.owner_comment)}</i>"
+
+        chat, text = await in_db(build)
+        if chat is None:
+            await self._owners(text)
+        else:
+            await self._send(chat, text)

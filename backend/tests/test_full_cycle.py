@@ -116,12 +116,13 @@ async def test_full_cycle(api, db, tg, notifier):
 
     # Клиент подтверждает в боте с комментарием
     await client_tg.press(f"t:ok:{tr['id']}")
-    await client_tg.say("Получил 5 чашек")
-    assert "Получение подтверждено" in session.texts(CLIENT)[-1]
+    assert "Получение подтверждено" in session.texts(CLIENT)[-1]  # решение сразу, без ожидания комментария
     assert ("transfer_decided", tr["id"]) in notifier.events
+    await client_tg.say("Получил 5 чашек")
+    assert "Комментарий сохранён" in session.texts(CLIENT)[-1]
+    assert ("comment_added", f"transfer:{tr['id']}") in notifier.events
     # повторное нажатие той же кнопки ничего не дублирует
     await client_tg.press(f"t:ok:{tr['id']}")
-    await client_tg.press("skip")
     assert "уже обработана" in session.texts(CLIENT)[-1]
     assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "50.00"
 
@@ -150,8 +151,9 @@ async def test_full_cycle(api, db, tg, notifier):
     ret = [x for x in api.get("/api/requests").json() if x["type"] == "return"][0]
     assert ret["items"][0]["unit_price"] == "10.00"
     await owner_tg.press(f"r:ok:{ret['id']}")
+    assert "Возврат принят" in session.texts(OWNER_TG)[-1]
     await owner_tg.say("Принял, всё целое")
-    assert "возврат" in session.texts(OWNER_TG)[-1] and "принят" in session.texts(OWNER_TG)[-1]
+    assert "Комментарий сохранён" in session.texts(OWNER_TG)[-1]
 
     # Итог: долг 50 − 20 − 2×10 = 10; на руках 3; склад 47
     card = api.get(f"/api/clients/{cl['id']}").json()
@@ -205,8 +207,32 @@ async def test_stranger_and_client_cannot_use_owner_buttons(api, db, tg, setup):
     await stranger.say("/start")
     assert "ссылку-приглашение" in session.texts(7777)[-1]
     await user(2001).press(f"p:ok:{p.id}")  # клиент пытается сам подтвердить свою оплату
-    await user(2001).press("skip")
     db.expire_all()
     assert payments.get(db, p.id).status == "pending"
     await user(2002).say("💰 Баланс")  # другой клиент видит только своё
     assert "Бобур" in session.texts(2002)[-1] and "Азиз" not in session.texts(2002)[-1]
+
+
+async def test_owner_reject_closes_request_without_comment(db, tg, setup, notifier):
+    """Владелец нажал «Отклонить» и ничего больше не писал — заявка всё равно закрыта у обоих."""
+    session, user = tg
+    from hissobot.services import payments
+
+    p = payments.create_request(db, setup["a"], "25", "USD", "оплатил")
+    await user(1000).press(f"p:no:{p.id}")
+    db.expire_all()
+    assert payments.get(db, p.id).status == "rejected"
+    assert ("payment_decided", p.id) in notifier.events
+    assert reports.pending(db, setup["a"])["payments"] == []
+    client = user(2001)
+    await client.say("🕓 Мои заявки")
+    assert "нет" in session.texts(2001)[-1]
+    await client.say("💰 Баланс")
+    assert "Ожидают решения" not in session.texts(2001)[-1]
+    # комментарий можно дописать после решения — он попадёт в историю решения
+    await user(1000).say("Денег на карте нет")
+    db.expire_all()
+    assert payments.get(db, p.id).owner_comment == "Денег на карте нет"
+    ev = [e for e in reports.history(db, setup["a"]) if e.kind == "payment_rejected"][0]
+    assert ev.comment == "Денег на карте нет"
+    assert ("comment_added", f"payment:{p.id}") in notifier.events
