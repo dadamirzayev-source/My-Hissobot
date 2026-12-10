@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../theme.dart';
+import '../update.dart';
 import 'catalog.dart';
 import 'clients.dart';
 import 'login.dart';
 import 'requests.dart';
+import 'settings.dart';
 import 'stock.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -17,6 +19,27 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
   static const _titles = ['Заявки', 'Клиенты', 'Каталог', 'Склад'];
+
+  bool _hasUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // тихая проверка: если есть новая версия — точка на шестерёнке и подсказка
+    Updater.check().then((u) {
+      if (u == null || !mounted) return;
+      setState(() => _hasUpdate = true);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Доступна новая версия приложения (${u.latest.build})'),
+        action: SnackBarAction(label: 'Обновить', onPressed: _openSettings),
+        duration: const Duration(seconds: 8),
+      ));
+    }).catchError((_) {});
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(onLogout: _logout)));
+  }
 
   Future<void> _logout() async {
     try {
@@ -33,9 +56,10 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: Text(_titles[_tab]),
         actions: [
-          PopupMenuButton<String>(
-            onSelected: (v) => v == 'logout' ? _logout() : null,
-            itemBuilder: (_) => const [PopupMenuItem(value: 'logout', child: Text('Выйти'))],
+          IconButton(
+            tooltip: 'Настройки',
+            icon: Badge(isLabelVisible: _hasUpdate, child: const Icon(Icons.settings_outlined)),
+            onPressed: _openSettings,
           ),
         ],
       ),

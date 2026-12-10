@@ -2,11 +2,16 @@ name: Owner APK
 
 on:
   push:
-    paths: ["owner_app/**", ".github/workflows/owner-apk.yml"]
+    paths: ["owner_app/**", ".github/workflows/owner-apk.yml", ".github/scripts/apk_version.py"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# Одна сборка за раз: новая отменяет старую, чтобы они не мешали друг другу при выкладке APK.
+concurrency:
+  group: owner-apk
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -43,7 +48,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hissobot' }}
         run: |
           flutter pub get
-          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build apk --release --build-name=2.0.${{ github.run_number }} --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk ../MY-HISSOBOT.apk
           ls -la ../MY-HISSOBOT.apk
       - uses: actions/upload-artifact@v4
@@ -53,10 +58,23 @@ jobs:
       # На github.io выкладываем только из main
       - name: Commit APK for the download page
         if: github.ref == 'refs/heads/main'
+        env:
+          NOTES: ${{ github.event.head_commit.message }}
+          BUILD: ${{ github.run_number }}
         run: |
-          mkdir -p apk
-          cp MY-HISSOBOT.apk apk/MY-HISSOBOT.apk
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add apk/MY-HISSOBOT.apk
-          git diff --cached --quiet || (git commit -m "APK владельца: новая сборка [skip ci]" && git pull --rebase && git push)
+          for attempt in 1 2 3; do
+            # берём самый свежий main (там могли появиться другие коммиты), затем кладём APK
+            git fetch origin main
+            git checkout -B publish-apk origin/main
+            mkdir -p apk
+            cp MY-HISSOBOT.apk apk/MY-HISSOBOT.apk
+            python3 .github/scripts/apk_version.py apk/MY-HISSOBOT.apk apk/version.json
+            git add apk/MY-HISSOBOT.apk apk/version.json
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "APK владельца: сборка $BUILD [skip ci]"
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 10))
+          done
+          exit 1
