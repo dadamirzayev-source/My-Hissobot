@@ -1,12 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import '../theme.dart';
 import '../dec.dart';
 import '../format.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
+/// Строка передачи: товар из каталога (productId) или вписанный вручную.
+class _Line {
+  final int? productId;
+  String name;
+  String unit;
+  String currency;
+  Dec qty;
+  Dec price;
+  final Dec? standard; // стандартная цена каталога (для товара из каталога)
+  _Line({this.productId, required this.name, required this.unit, required this.currency,
+      required this.qty, required this.price, this.standard});
+  Dec get total => (qty * price).round(2);
+}
+
 /// Передача товара клиенту (или покупка у клиента, purchase = true).
+/// Товар выбирается из каталога (цена подставляется сама: договорная цена клиента или стандартная)
+/// или вписывается вручную. Изменённая цена товара из каталога запоминается для этого клиента.
 /// Склад и баланс изменятся после подтверждения клиентом в боте.
 class TransferScreen extends StatefulWidget {
   final int clientId;
@@ -18,56 +34,161 @@ class TransferScreen extends StatefulWidget {
 }
 
 class _TransferScreenState extends State<TransferScreen> {
-  late final Future<dynamic> _f = Api.i.get('/api/products');
-  final Map<int, TextEditingController> _qty = {};
-  final Map<int, TextEditingController> _price = {};
+  late final Future<dynamic> _f = Future.wait([
+    Api.i.get('/api/products'),
+    Api.i.get('/api/clients/${widget.clientId}/prices?direction=$_dir'),
+  ]);
+  final _lines = <_Line>[];
   final _comment = TextEditingController();
   String _q = '';
   bool _busy = false;
 
-  TextEditingController _c(int id) => _qty.putIfAbsent(id, () => TextEditingController()..addListener(() => setState(() {})));
-  TextEditingController _p(Map p) => _price.putIfAbsent(
-      p['id'], () => TextEditingController(text: _buyDefault(p).toApi())..addListener(() => setState(() {})));
+  String get _dir => widget.purchase ? 'in' : 'out';
+  String get _verb => widget.purchase ? 'Покупка' : 'Передача';
 
-  /// Цена покупки по умолчанию: себестоимость из каталога, если указана, иначе цена продажи.
-  Dec _buyDefault(Map p) {
-    final cp = Dec.parse(p['cost_price']?.toString());
-    return cp.isPositive ? cp : Dec.parse(p['price']);
+  Dec _standard(Map p) {
+    if (widget.purchase) {
+      final cp = Dec.parse(p['cost_price']?.toString());
+      if (cp.isPositive) return cp;
+    }
+    return Dec.parse(p['price']);
   }
 
-  /// Цена строки: при покупке — то, что ввёл владелец, иначе цена из каталога.
-  Dec _priceOf(Map p) => widget.purchase ? (Dec.tryParse(_price[p['id']]?.text.replaceAll(',', '.')) ?? _buyDefault(p)) : Dec.parse(p['price']);
+  Dec _reserved(int productId) =>
+      _lines.where((l) => l.productId == productId).fold(Dec.zero, (s, l) => s + l.qty);
 
-  Map<String, Dec> _totals(List products) {
+  /// Окно строки: количество и цена (и название — для товара не из каталога).
+  Future<_Line?> _editLine({Map? product, Dec? agreed, _Line? line}) async {
+    final free = product == null && line?.productId == null;
+    final name = TextEditingController(text: line?.name ?? '');
+    final unit = TextEditingController(text: line?.unit ?? 'шт');
+    final qtyC = TextEditingController(text: line != null ? qty(line.qty.toApi()) : '');
+    final std = line?.standard ?? (product != null ? _standard(product) : null);
+    final priceC = TextEditingController(
+        text: (line?.price ?? agreed ?? std)?.toApi().replaceAll('.', ',') ?? '');
+    var cur = line?.currency ?? product?['currency'] ?? 'USD';
+    String? err;
+    final title = line?.name ?? product?['name'] ?? 'Товар не из каталога';
+    return showDialog<_Line>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+        void save() {
+          final q = Dec.tryParse(qtyC.text);
+          final pr = Dec.tryParse(priceC.text);
+          if (free && name.text.trim().isEmpty) return set(() => err = 'Напишите название товара');
+          if (q == null || !q.isPositive) return set(() => err = 'Укажите количество');
+          if (pr == null || pr.isNegative) return set(() => err = 'Укажите цену за единицу');
+          if (!widget.purchase && product != null) {
+            final avail = Dec.parse(product['available']) - _reserved(product['id']) + (line?.qty ?? Dec.zero);
+            if (q > avail) return set(() => err = 'На складе можно взять только ${qty(avail.toApi())} ${product['unit']}');
+          }
+          Navigator.pop(
+              ctx,
+              _Line(
+                productId: line?.productId ?? product?['id'],
+                name: free ? name.text.trim() : title,
+                unit: free ? (unit.text.trim().isEmpty ? 'шт' : unit.text.trim()) : (line?.unit ?? product!['unit']),
+                currency: cur,
+                qty: q,
+                price: pr.round(2),
+                standard: std,
+              ));
+        }
+
+        final pr = Dec.tryParse(priceC.text);
+        final changed = std != null && pr != null && pr.round(2) != std.round(2);
+        return AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (free) ...[
+                TextField(controller: name, autofocus: line == null,
+                    decoration: const InputDecoration(labelText: 'Наименование товара')),
+                TextField(controller: unit, decoration: const InputDecoration(labelText: 'Единица (шт, кг, м…)')),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
+                  selected: {cur},
+                  onSelectionChanged: (s) => set(() => cur = s.first),
+                ),
+              ],
+              TextField(
+                controller: qtyC,
+                autofocus: !free,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: 'Количество', suffixText: free ? null : (line?.unit ?? product?['unit'])),
+              ),
+              TextField(
+                controller: priceC,
+                onChanged: (_) => set(() {}),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: 'Цена за единицу', suffixText: cur),
+              ),
+              if (std != null) ...[
+                const SizedBox(height: 8),
+                Text('Стандартная цена: ${money(std.toApi(), cur)}',
+                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                if (changed)
+                  const Text('Эта цена запомнится для этого клиента',
+                      style: TextStyle(color: AppColors.orange, fontSize: 13)),
+              ],
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(err!, style: const TextStyle(color: AppColors.red)),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+            FilledButton(onPressed: save, child: Text(line == null ? 'Добавить' : 'Сохранить')),
+          ],
+        );
+      }),
+    );
+  }
+
+  Future<void> _add(Map p, Map agreed) async {
+    final a = agreed['${p['id']}'];
+    final l = await _editLine(product: p, agreed: a == null ? null : Dec.parse(a));
+    if (l != null) setState(() => _lines.add(l));
+  }
+
+  Future<void> _addFree() async {
+    final l = await _editLine();
+    if (l != null) setState(() => _lines.add(l));
+  }
+
+  Future<void> _edit(int i) async {
+    final l = await _editLine(line: _lines[i], product: null);
+    if (l != null) setState(() => _lines[i] = l);
+  }
+
+  Map<String, Dec> get _totals {
     final t = <String, Dec>{};
-    for (final p in products) {
-      final q = Dec.tryParse(_qty[p['id']]?.text);
-      if (q == null || !q.isPositive) continue;
-      final cur = p['currency'] as String;
-      t[cur] = (t[cur] ?? Dec.zero) + (q * _priceOf(p)).round(2);
+    for (final l in _lines) {
+      t[l.currency] = (t[l.currency] ?? Dec.zero) + l.total;
     }
     return t;
   }
 
-  Future<void> _send(List products) async {
-    final items = <Map>[];
-    for (final p in products) {
-      final q = Dec.tryParse(_qty[p['id']]?.text);
-      if (q != null && q.isPositive) {
-        items.add({'product_id': p['id'], 'qty': q.toApi(), if (widget.purchase) 'price': _priceOf(p).toApi()});
-      }
-    }
-    if (items.isEmpty) {
-      showError(context, ApiError('Укажите количество хотя бы у одного товара'));
+  Future<void> _send() async {
+    if (_lines.isEmpty) {
+      showError(context, ApiError('Добавьте хотя бы один товар'));
       return;
     }
     setState(() => _busy = true);
+    final items = [
+      for (final l in _lines)
+        l.productId != null
+            ? {'product_id': l.productId, 'qty': l.qty.toApi(), 'price': l.price.toApi()}
+            : {'name': l.name, 'unit': l.unit, 'currency': l.currency, 'qty': l.qty.toApi(), 'price': l.price.toApi()},
+    ];
     final r = await guard(context, () => Api.i.post('/api/transfers',
-        {'client_id': widget.clientId, 'items': items, 'comment': _comment.text, 'direction': widget.purchase ? 'in' : 'out'}));
+        {'client_id': widget.clientId, 'items': items, 'comment': _comment.text, 'direction': _dir}));
     if (!mounted) return;
     setState(() => _busy = false);
     if (r != null) {
-      showOk(context, '${widget.purchase ? 'Покупка' : 'Передача'} №${r['id']} отправлена клиенту на подтверждение');
+      showOk(context, '$_verb №${r['id']} отправлена клиенту на подтверждение');
       Navigator.pop(context, true);
     }
   }
@@ -80,53 +201,65 @@ class _TransferScreenState extends State<TransferScreen> {
         future: _f,
         onRefresh: () async {},
         builder: (data) {
-          final all = (data as List)
-              .where((p) => widget.purchase ? p['is_active'] != false : Dec.parse(p['available']).isPositive)
-              .toList();
-          final list = all.where((p) => p['name'].toString().toLowerCase().contains(_q)).toList();
-          final totals = _totals(all);
+          final products = (data[0] as List).where((p) => p['is_active'] != false).toList();
+          final agreed = data[1] as Map;
+          final list = products.where((p) => p['name'].toString().toLowerCase().contains(_q)).toList();
+          final totals = _totals;
           return Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Поиск товара'),
-                onChanged: (v) => setState(() => _q = v.toLowerCase()),
-              ),
-            ),
             Expanded(
-              child: list.isEmpty
-                  ? Empty(widget.purchase ? 'Каталог пуст. Сначала добавьте товар в каталог' : 'Нет товаров на складе. Сначала пополните склад')
-                  : ListView(children: [
-                      for (final p in list)
-                        ListTile(
-                          title: Text(p['name']),
-                          subtitle: Text(widget.purchase
-                              ? 'в каталоге ${money(p['price'], p['currency'])} · на складе ${qty(p['stock'] ?? p['available'])} ${p['unit']}'
-                              : '${money(p['price'], p['currency'])} · можно передать ${qty(p['available'])} ${p['unit']}'),
-                          trailing: SizedBox(
-                            width: widget.purchase ? 190 : 90,
-                            child: Row(children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _c(p['id']),
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: InputDecoration(hintText: '0', suffixText: p['unit']),
-                                ),
-                              ),
-                              if (widget.purchase) ...[
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _p(p),
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                    decoration: InputDecoration(labelText: 'цена', suffixText: p['currency'] == 'USD' ? r'$' : null),
-                                  ),
-                                ),
-                              ],
-                            ]),
-                          ),
+              child: ListView(padding: const EdgeInsets.only(bottom: 12), children: [
+                if (_lines.isNotEmpty)
+                  Section('${widget.purchase ? 'Покупаю' : 'Передаю'} (${_lines.length})', icon: Icons.shopping_basket_outlined, [
+                    for (var i = 0; i < _lines.length; i++)
+                      ListTile(
+                        dense: true,
+                        onTap: () => _edit(i),
+                        title: Text(_lines[i].name + (_lines[i].productId == null ? ' · не из каталога' : '')),
+                        subtitle: Text('${qty(_lines[i].qty.toApi())} ${_lines[i].unit} × '
+                            '${money(_lines[i].price.toApi(), _lines[i].currency)} = '
+                            '${money(_lines[i].total.toApi(), _lines[i].currency)}'),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(() => _lines.removeAt(i)),
                         ),
-                    ]),
+                      ),
+                  ]),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: TextField(
+                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Найти товар в каталоге'),
+                    onChanged: (v) => setState(() => _q = v.toLowerCase()),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: const Text('Товара нет в каталоге — вписать вручную'),
+                    onPressed: _addFree,
+                  ),
+                ),
+                if (list.isEmpty)
+                  const Padding(padding: EdgeInsets.all(16), child: Text('В каталоге ничего не найдено', textAlign: TextAlign.center)),
+                for (final p in list)
+                  Builder(builder: (_) {
+                    final a = agreed['${p['id']}'];
+                    final avail = Dec.parse(p['available']) - _reserved(p['id']);
+                    final none = !widget.purchase && !avail.isPositive;
+                    return ListTile(
+                      enabled: !none,
+                      onTap: none ? null : () => _add(p, agreed),
+                      title: Text(p['name']),
+                      subtitle: Text([
+                        a != null ? 'цена клиента ${money(a, p['currency'])}' : money(_standard(p).toApi(), p['currency']),
+                        widget.purchase
+                            ? 'на складе ${qty(p['stock'])} ${p['unit']}'
+                            : (none ? 'нет на складе' : 'можно передать ${qty(avail.toApi())} ${p['unit']}'),
+                      ].join(' · ')),
+                      trailing: Icon(Icons.add_circle_outline, color: none ? AppColors.muted : AppColors.accentLight),
+                    );
+                  }),
+              ]),
             ),
             Padding(
               padding: const EdgeInsets.all(12),
@@ -139,7 +272,7 @@ class _TransferScreenState extends State<TransferScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: _busy ? null : () => _send(all),
+                    onPressed: _busy || _lines.isEmpty ? null : _send,
                     child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Text(widget.purchase ? 'Отправить клиенту: подтвердить, что отдал товар' : 'Отправить клиенту на подтверждение')),
