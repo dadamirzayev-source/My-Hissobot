@@ -69,8 +69,11 @@ class _TransferScreenState extends State<TransferScreen> {
     var cur = line?.currency ?? product?['currency'] ?? 'USD';
     String? err;
     final title = line?.name ?? product?['name'] ?? 'Товар не из каталога';
-    return showDialog<_Line>(
+    return showModalBottomSheet<_Line>(
       context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: const Color(0xFF0B1834),
       builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
         void save() {
           final q = Dec.tryParse(qtyC.text);
@@ -97,51 +100,72 @@ class _TransferScreenState extends State<TransferScreen> {
 
         final pr = Dec.tryParse(priceC.text);
         final changed = std != null && pr != null && pr.round(2) != std.round(2);
-        return AlertDialog(
-          title: Text(title),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (free) ...[
-                TextField(controller: name, autofocus: line == null,
-                    decoration: const InputDecoration(labelText: 'Наименование товара')),
-                TextField(controller: unit, decoration: const InputDecoration(labelText: 'Единица (шт, кг, м…)')),
-                const SizedBox(height: 8),
-                SegmentedButton<String>(
-                  segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
-                  selected: {cur},
-                  onSelectionChanged: (s) => set(() => cur = s.first),
-                ),
+        const gap = SizedBox(height: 12);
+        final qtyField = TextField(
+          controller: qtyC,
+          autofocus: !free,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: 'Количество', isDense: true,
+              suffixText: free ? null : (line?.unit ?? product?['unit'])),
+        );
+        final priceField = TextField(
+          controller: priceC,
+          onChanged: (_) => set(() {}),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: 'Цена за ед.', isDense: true, suffixText: cur),
+        );
+        // Нижняя панель: поднимается над клавиатурой, всё помещается и прокручивается.
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (!free) ...[
+                Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                gap,
               ],
-              TextField(
-                controller: qtyC,
-                autofocus: !free,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: 'Количество', suffixText: free ? null : (line?.unit ?? product?['unit'])),
-              ),
-              TextField(
-                controller: priceC,
-                onChanged: (_) => set(() {}),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: 'Цена за единицу', suffixText: cur),
-              ),
+              if (free) ...[
+                TextField(controller: name, autofocus: line == null, textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(labelText: 'Наименование', isDense: true)),
+                gap,
+                Row(children: [
+                  Expanded(
+                    child: TextField(controller: unit,
+                        decoration: const InputDecoration(labelText: 'Ед. (шт, кг)', isDense: true)),
+                  ),
+                  const SizedBox(width: 10),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
+                    selected: {cur},
+                    onSelectionChanged: (s) => set(() => cur = s.first),
+                  ),
+                ]),
+                gap,
+              ],
+              Row(children: [
+                Expanded(child: qtyField),
+                const SizedBox(width: 10),
+                Expanded(child: priceField),
+              ]),
               if (std != null) ...[
-                const SizedBox(height: 8),
-                Text('Стандартная цена: ${money(std.toApi(), cur)}',
-                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                if (changed)
-                  const Text('Эта цена запомнится для этого клиента',
-                      style: TextStyle(color: AppColors.orange, fontSize: 13)),
+                const SizedBox(height: 6),
+                Text(changed ? 'Эта цена запомнится для клиента (стандартная ${money(std.toApi(), cur)})'
+                    : 'Стандартная цена: ${money(std.toApi(), cur)}',
+                    style: TextStyle(color: changed ? AppColors.orange : AppColors.muted, fontSize: 13)),
               ],
               if (err != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(err!, style: const TextStyle(color: AppColors.red)),
               ],
+              gap,
+              Row(children: [
+                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена'))),
+                const SizedBox(width: 10),
+                Expanded(child: FilledButton(onPressed: save, child: Text(line == null ? 'Добавить' : 'Сохранить'))),
+              ]),
             ]),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
-            FilledButton(onPressed: save, child: Text(line == null ? 'Добавить' : 'Сохранить')),
-          ],
         );
       }),
     );
