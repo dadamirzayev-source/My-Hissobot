@@ -308,3 +308,14 @@ def test_restart_keeps_password_changed_in_bot(db, owner, monkeypatch):
     auth.bootstrap_owners(db)  # новый пароль в .env — применяется
     db.expire_all()
     assert auth.verify_password("newenv33", owner.password_hash)
+
+
+async def test_old_client_without_language_is_asked_on_start(db, tg, setup):
+    session, user = tg
+    from .conftest import CLIENT_TG
+
+    await user(CLIENT_TG).say("/start")  # клиент подключился раньше, язык не выбран
+    assert "Tilni tanlang" in session.texts(CLIENT_TG)[-1]
+    await user(CLIENT_TG).press("lang:uz")
+    await user(CLIENT_TG).say("/start")
+    assert "Tilni" not in session.texts(CLIENT_TG)[-1]

@@ -118,10 +118,14 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
             else:  # первый вход — сначала язык
                 await m.answer(t("ru", "choose_lang"), reply_markup=LANG_KB)
             return
-        role, _, lang = await who3(m.from_user.id)
+        role, cid, lang = await who3(m.from_user.id)
         if role == "owner":
             await m.answer("Меню владельца. Здесь приходят заявки на оплату и возврат.", reply_markup=OWNER_MENU)
         elif role == "client":
+            raw = await in_db(lambda db: db.get(Client, cid).lang)
+            if raw is None:  # подключился до появления выбора языка — спросим сейчас
+                await m.answer(t("ru", "choose_lang"), reply_markup=LANG_KB)
+                return
             await m.answer(t(lang, "main_menu"), reply_markup=client_menu(lang))
         else:
             await m.answer(NOT_LINKED)
