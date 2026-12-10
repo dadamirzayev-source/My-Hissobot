@@ -129,9 +129,10 @@ class _RequestsTabState extends State<RequestsTab> {
             _row(Icons.savings_rounded, AppColors.purple, 'Долг клиентов, UZS', money(dash['debt']['UZS'], 'UZS')),
             for (final cur in ['USD', 'UZS'])
               if (dash['prepaid'][cur] != '0.00')
-                _row(Icons.account_balance_wallet_rounded, AppColors.orange, 'Переплаты, $cur', money(dash['prepaid'][cur], cur)),
-            if ((dash['pending_transfers'] ?? 0) > 0)
-              _row(Icons.local_shipping_rounded, AppColors.orange, 'Ждут подтверждения клиента', '${dash['pending_transfers']}'),
+                _row(Icons.account_balance_wallet_rounded, AppColors.orange, 'Вы должны клиентам, $cur', money(dash['prepaid'][cur], cur)),
+            if ((dash['pending_transfers'] ?? 0) + (dash['pending_payouts'] ?? 0) > 0)
+              _row(Icons.local_shipping_rounded, AppColors.orange, 'Ждут подтверждения клиента',
+                  '${(dash['pending_transfers'] ?? 0) + (dash['pending_payouts'] ?? 0)}'),
             if (dash['rate'] != null)
               _row(Icons.sync_rounded, AppColors.green, 'Курс ЦБ: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}', null),
           ]),

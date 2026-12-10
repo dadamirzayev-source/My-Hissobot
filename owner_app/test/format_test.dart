@@ -17,6 +17,6 @@ void main() {
     expect(money('-30.00', 'USD'), '−\$30,00');
     expect(qty('3.000'), '3');
     expect(qty('2.500'), '2,5');
-    expect(balanceText('-5.00', 'USD'), 'переплата \$5,00');
+    expect(balanceText('-5.00', 'USD'), 'вы должны \$5,00');
   });
 }

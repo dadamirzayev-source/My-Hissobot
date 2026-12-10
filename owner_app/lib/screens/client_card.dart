@@ -88,7 +88,7 @@ class _ClientCardState extends State<ClientCard> {
     );
   }
 
-  Future<void> _recordPayment() async {
+  Future<void> _recordPayment({bool payout = false}) async {
     final amount = TextEditingController();
     final comment = TextEditingController();
     var cur = 'USD';
@@ -96,7 +96,7 @@ class _ClientCardState extends State<ClientCard> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: const Text('Получил деньги'),
+          title: Text(payout ? 'Отдал деньги клиенту' : 'Получил деньги'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             SegmentedButton<String>(
               segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
@@ -104,6 +104,12 @@ class _ClientCardState extends State<ClientCard> {
               onSelectionChanged: (s) => set(() => cur = s.first),
             ),
             NumberField(amount, 'Сумма'),
+            if (payout)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Клиент подтвердит получение в боте. Баланс изменится после подтверждения.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13)),
+              ),
             TextField(controller: comment, decoration: const InputDecoration(labelText: 'Комментарий')),
           ]),
           actions: [
@@ -114,10 +120,10 @@ class _ClientCardState extends State<ClientCard> {
       ),
     );
     if (ok != true || !mounted) return;
-    final r = await guard(context, () => Api.i.post('/api/clients/${widget.id}/payments',
+    final r = await guard(context, () => Api.i.post('/api/clients/${widget.id}/${payout ? 'payouts' : 'payments'}',
         {'amount': numOrNull(amount) ?? '', 'currency': cur, 'comment': comment.text}));
     if (r != null && mounted) {
-      showOk(context, 'Оплата записана. Клиент получит уведомление');
+      showOk(context, payout ? 'Отправлено клиенту на подтверждение' : 'Оплата записана. Клиент получит уведомление');
       _refresh();
     }
   }
@@ -194,19 +200,50 @@ class _ClientCardState extends State<ClientCard> {
                   else
                     FilledButton.icon(icon: const Icon(Icons.send), label: const Text('Пригласить в Telegram'), onPressed: _invite),
                   OutlinedButton.icon(icon: const Icon(Icons.payments_outlined), label: const Text('Получил деньги'), onPressed: _recordPayment),
+                  if (c['telegram_linked']) ...[
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.shopping_cart_outlined),
+                      label: const Text('Купил у клиента'),
+                      onPressed: () async {
+                        final done = await Navigator.push(context,
+                            MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'], purchase: true)));
+                        if (done == true) _refresh();
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.outbox_outlined),
+                      label: const Text('Отдал деньги'),
+                      onPressed: () => _recordPayment(payout: true),
+                    ),
+                  ],
                 ]),
               ),
             ]),
-            if ((pend['transfers'] as List).isNotEmpty)
+            if ((pend['transfers'] as List).isNotEmpty || ((pend['payouts'] ?? []) as List).isNotEmpty)
               Section('Ждут подтверждения клиента', icon: Icons.hourglass_top, iconColor: AppColors.orange, [
+                for (final p in (pend['payouts'] ?? []) as List)
+                  ListTile(
+                    title: Text('Отдал деньги №${p['id']}'),
+                    subtitle: Text(money(p['amount'], p['currency'])),
+                    trailing: TextButton(
+                      child: const Text('Отменить'),
+                      onPressed: () async {
+                        final cm = await askComment(context, 'Отменить запись №${p['id']}?', 'Отменить');
+                        if (cm == null || !context.mounted) return;
+                        if (await guard(context, () => Api.i.post('/api/payouts/${p['id']}/cancel', {'comment': cm.comment})) != null) {
+                          _refresh();
+                        }
+                      },
+                    ),
+                  ),
                 for (final t in pend['transfers'])
                   ListTile(
-                    title: Text('Передача №${t['id']}'),
+                    title: Text('${t['direction'] == 'in' ? 'Покупка' : 'Передача'} №${t['id']}'),
                     subtitle: Text((t['items'] as List).map((i) => '${i['product']} × ${qty(i['qty'])}').join(', ')),
                     trailing: TextButton(
                       child: const Text('Отменить'),
                       onPressed: () async {
-                        final cm = await askComment(context, 'Отменить передачу №${t['id']}?', 'Отменить передачу');
+                        final cm = await askComment(context, 'Отменить №${t['id']}?', 'Отменить');
                         if (cm == null || !context.mounted) return;
                         if (await guard(context, () => Api.i.post('/api/transfers/${t['id']}/cancel', {'comment': cm.comment})) != null) {
                           _refresh();

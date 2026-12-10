@@ -32,11 +32,11 @@ String qty(Object? q) {
   return s.replaceAll('.', ',');
 }
 
-/// Долг/переплата по балансу
+/// Баланс: плюс — клиент должен вам, минус — вы должны клиенту
 String balanceText(Object? amount, String currency) {
   final d = Dec.parse(amount?.toString());
   if (d.isPositive) return 'долг ${money(amount, currency)}';
-  if (d.isNegative) return 'переплата ${money((Dec.zero - d).toApi(), currency)}';
+  if (d.isNegative) return 'вы должны ${money((Dec.zero - d).toApi(), currency)}';
   return '0';
 }
 
