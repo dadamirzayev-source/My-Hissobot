@@ -2,12 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'dec.dart';
+import 'theme.dart';
 
 void showError(BuildContext context, Object e) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     content: Text(e is ApiError ? e.message : 'Ошибка: $e'),
-    backgroundColor: Colors.red.shade700,
+    backgroundColor: const Color(0xFF7A1F2E),
   ));
 }
 
@@ -62,39 +63,35 @@ class Loader extends StatelessWidget {
 
 class Empty extends StatelessWidget {
   final String text;
-  const Empty(this.text, {super.key});
+  final IconData icon;
+  const Empty(this.text, {super.key, this.icon = Icons.description_outlined});
   @override
-  Widget build(BuildContext context) => ListView(children: [
-        Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600)),
-        ),
-      ]);
+  Widget build(BuildContext context) => ListView(children: [EmptyState(text, icon: icon)]);
 }
 
 class Section extends StatelessWidget {
   final String title;
   final List<Widget> children;
   final Widget? trailing;
-  const Section(this.title, this.children, {super.key, this.trailing});
+  final IconData? icon;
+  final Color iconColor;
+  const Section(this.title, this.children,
+      {super.key, this.trailing, this.icon, this.iconColor = AppColors.accentLight});
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-                child: Row(children: [
-                  Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-                  ?trailing,
-                ]),
+  Widget build(BuildContext context) => GlassCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+            child: Row(children: [
+              if (icon != null) ...[IconTile(icon!, color: iconColor, size: 38), const SizedBox(width: 12)],
+              Expanded(
+                child: Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text)),
               ),
-              ...children,
+              ?trailing,
             ]),
           ),
-        ),
+          ...children,
+        ]),
       );
 }
 

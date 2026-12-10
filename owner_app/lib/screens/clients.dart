@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'client_card.dart';
@@ -32,7 +33,7 @@ class _ClientsTabState extends State<ClientsTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(background: false,
       floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.person_add)),
       body: Column(children: [
         Padding(
@@ -48,7 +49,7 @@ class _ClientsTabState extends State<ClientsTab> {
             onRefresh: _refresh,
             builder: (data) {
               final list = (data as List).where((c) => c['name'].toString().toLowerCase().contains(_q)).toList();
-              if (list.isEmpty) return const Empty('Клиентов нет. Нажмите «+», чтобы добавить');
+              if (list.isEmpty) return const Empty('Клиентов нет.\nНажмите «+», чтобы добавить', icon: Icons.person_add_alt_1);
               return ListView.separated(
                 itemCount: list.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
@@ -57,8 +58,8 @@ class _ClientsTabState extends State<ClientsTab> {
                   final bal = c['balance'] as Map;
                   final lines = ['USD', 'UZS'].where((k) => bal[k] != '0.00').map((k) => balanceText(bal[k], k));
                   return ListTile(
-                    leading: Icon(c['telegram_linked'] ? Icons.check_circle : Icons.link_off,
-                        color: c['telegram_linked'] ? Colors.green : Colors.grey),
+                    leading: IconTile(c['telegram_linked'] ? Icons.person_rounded : Icons.person_off_outlined,
+                        color: c['telegram_linked'] ? AppColors.accentLight : AppColors.muted),
                     title: Text(c['name']),
                     subtitle: Text(lines.isEmpty ? 'Баланс 0' : lines.join(' · ')),
                     trailing: const Icon(Icons.chevron_right),

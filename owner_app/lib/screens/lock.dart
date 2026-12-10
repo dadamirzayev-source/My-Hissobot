@@ -5,6 +5,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import 'login.dart';
 
 String _hash(String pin) => sha256.convert(utf8.encode('hissobot:$pin')).toString();
@@ -106,7 +107,7 @@ class _LockScreenState extends State<LockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(
       body: SafeArea(
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           const Icon(Icons.lock_outline, size: 48),
@@ -123,7 +124,7 @@ class _LockScreenState extends State<LockScreen> {
                 height: 16,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: i < _pin.length ? Theme.of(context).colorScheme.primary : Colors.grey.shade300,
+                  color: i < _pin.length ? Theme.of(context).colorScheme.primary : const Color(0x33FFFFFF),
                 ),
               ),
             ),

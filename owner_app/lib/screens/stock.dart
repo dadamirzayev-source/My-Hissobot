@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'catalog.dart';
@@ -117,7 +118,7 @@ class _JournalScreenState extends State<JournalScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(
       appBar: AppBar(title: Text(widget.product != null ? 'Журнал: ${widget.product!['name']}' : 'Журнал склада')),
       body: Loader(
         future: _f,
@@ -138,7 +139,7 @@ class _JournalScreenState extends State<JournalScreen> {
                 title: Text('${_kinds[m['kind']] ?? m['kind']}${widget.product == null ? ' · ${m['product']}' : ''}'),
                 subtitle: Text([dateTime(m['created_at']), if ((m['comment'] ?? '').toString().isNotEmpty) m['comment']].join(' · ')),
                 trailing: Text('${plus ? '+' : ''}${qty(m['qty_change'])}',
-                    style: TextStyle(fontSize: 16, color: plus ? Colors.green.shade700 : Colors.red.shade700)),
+                    style: TextStyle(fontSize: 16, color: plus ? AppColors.green : AppColors.red)),
               );
             },
           );

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'product_edit.dart';
@@ -34,7 +35,7 @@ class _CatalogTabState extends State<CatalogTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(background: false,
       floatingActionButton: FloatingActionButton(onPressed: () => _open(), child: const Icon(Icons.add)),
       body: Loader(
         future: _f,
@@ -100,9 +101,9 @@ class ProductThumb extends StatelessWidget {
           width: size,
           height: size,
           child: url == null
-              ? Container(color: Colors.grey.shade200, child: const Icon(Icons.image_outlined, color: Colors.grey))
+              ? Container(color: const Color(0xFF14254A), child: const Icon(Icons.image_outlined, color: AppColors.muted))
               : Image.network(Api.i.url(url!), fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(color: Colors.grey.shade200, child: const Icon(Icons.broken_image))),
+                  errorBuilder: (_, _, _) => Container(color: const Color(0xFF14254A), child: const Icon(Icons.broken_image))),
         ),
       );
 }

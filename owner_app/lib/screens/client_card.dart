@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'clients.dart';
@@ -116,7 +117,7 @@ class _ClientCardState extends State<ClientCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(
       appBar: AppBar(
         title: Text(_client?['name'] ?? 'Клиент'),
         actions: [
@@ -140,18 +141,18 @@ class _ClientCardState extends State<ClientCard> {
           final holdings = d['holdings'] as List;
           final history = d['history'] as List;
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-            Section('Баланс', [
+            Section('Баланс', icon: Icons.account_balance_wallet_outlined, [
               for (final cur in ['USD', 'UZS'])
                 ListTile(
                   dense: true,
                   title: Text(cur),
-                  trailing: Text(balanceText(bal[cur], cur), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                  trailing: Text(balanceText(bal[cur], cur), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 ),
               if ((c['phone'] ?? '').toString().isNotEmpty) ListTile(dense: true, leading: const Icon(Icons.phone), title: Text(c['phone'])),
               ListTile(
                 dense: true,
                 leading: Icon(c['telegram_linked'] ? Icons.check_circle : Icons.link_off,
-                    color: c['telegram_linked'] ? Colors.green : Colors.grey),
+                    color: c['telegram_linked'] ? AppColors.green : AppColors.muted),
                 title: Text(c['telegram_linked']
                     ? 'Telegram подключён${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}'
                     : 'Telegram не подключён'),
@@ -176,7 +177,7 @@ class _ClientCardState extends State<ClientCard> {
               ),
             ]),
             if ((pend['transfers'] as List).isNotEmpty)
-              Section('Ждут подтверждения клиента', [
+              Section('Ждут подтверждения клиента', icon: Icons.hourglass_top, iconColor: AppColors.orange, [
                 for (final t in pend['transfers'])
                   ListTile(
                     title: Text('Передача №${t['id']}'),
@@ -195,7 +196,7 @@ class _ClientCardState extends State<ClientCard> {
               ]),
             for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),
             for (final r in pend['returns']) RequestCard({...r, 'type': 'return'}, onChanged: _refresh, showClient: false),
-            Section('Товары на руках', [
+            Section('Товары на руках', icon: Icons.inventory_2_outlined, iconColor: AppColors.purple, [
               if (holdings.isEmpty) const ListTile(dense: true, title: Text('Нет')),
               for (final h in holdings)
                 ListTile(
@@ -206,12 +207,13 @@ class _ClientCardState extends State<ClientCard> {
                   trailing: Text('${qty(h['on_hand'])} ${h['unit']}', style: const TextStyle(fontSize: 16)),
                 ),
             ]),
-            Section('История', [
+            Section('История', icon: Icons.history, iconColor: AppColors.green, [
               if (history.isEmpty) const ListTile(dense: true, title: Text('Пока пусто')),
               for (final e in history)
                 ListTile(
                   dense: true,
-                  leading: Icon(e['actor'] == 'client' ? Icons.person_outline : Icons.store_outlined, size: 20),
+                  leading: IconTile(e['actor'] == 'client' ? Icons.person_outline : Icons.storefront_outlined,
+                      color: e['actor'] == 'client' ? AppColors.purple : AppColors.accentLight, size: 36),
                   title: Text(e['text']),
                   subtitle: Text([
                     dateTime(e['created_at']),

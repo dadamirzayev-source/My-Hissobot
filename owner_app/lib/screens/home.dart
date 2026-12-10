@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import 'catalog.dart';
 import 'clients.dart';
 import 'login.dart';
@@ -28,7 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(
       appBar: AppBar(
         title: Text(_titles[_tab]),
         actions: [
@@ -44,14 +45,14 @@ class _HomeScreenState extends State<HomeScreen> {
         CatalogTab(),
         StockTab(),
       ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.notifications_outlined), label: 'Заявки'),
-          NavigationDestination(icon: Icon(Icons.people_outline), label: 'Клиенты'),
-          NavigationDestination(icon: Icon(Icons.category_outlined), label: 'Каталог'),
-          NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Склад'),
+      bottomNavigationBar: FloatingNavBar(
+        index: _tab,
+        onTap: (i) => setState(() => _tab = i),
+        items: const [
+          (Icons.notifications_none_rounded, 'Заявки'),
+          (Icons.people_outline_rounded, 'Клиенты'),
+          (Icons.category_outlined, 'Каталог'),
+          (Icons.inventory_2_outlined, 'Склад'),
         ],
       ),
     );

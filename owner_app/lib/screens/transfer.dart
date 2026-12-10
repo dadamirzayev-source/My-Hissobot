@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../dec.dart';
 import '../format.dart';
 import '../widgets.dart';
@@ -57,7 +58,7 @@ class _TransferScreenState extends State<TransferScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlowScaffold(
       appBar: AppBar(title: Text('Передать: ${widget.clientName}')),
       body: Loader(
         future: _f,

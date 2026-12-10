@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 
@@ -35,15 +36,16 @@ class RequestCard extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(isPay ? Icons.payments_outlined : Icons.undo, size: 20),
-            const SizedBox(width: 8),
+            IconTile(isPay ? Icons.payments_rounded : Icons.undo_rounded,
+                color: isPay ? AppColors.green : AppColors.orange, size: 38),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 '${isPay ? 'Оплата' : 'Возврат'} №${req['id']}${showClient ? ' · ${req['client']}' : ''}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
-            Text(dateTime(req['created_at']), style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+            Text(dateTime(req['created_at']), style: TextStyle(color: AppColors.muted, fontSize: 12)),
           ]),
           const SizedBox(height: 6),
           if (isPay)
@@ -59,7 +61,7 @@ class RequestCard extends StatelessWidget {
             ),
           if ((req['owner_comment'] ?? '').toString().isNotEmpty)
             Text('Вы: «${req['owner_comment']}»', style: const TextStyle(fontStyle: FontStyle.italic)),
-          if (!pending) Text(statusText[req['status']] ?? req['status'], style: TextStyle(color: Colors.grey.shade700)),
+          if (!pending) Text(statusText[req['status']] ?? req['status'], style: TextStyle(color: AppColors.muted)),
           if (pending)
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               TextButton(
@@ -88,6 +90,18 @@ class RequestsTab extends StatefulWidget {
   State<RequestsTab> createState() => _RequestsTabState();
 }
 
+Widget _row(IconData icon, Color color, String title, String? value) => Container(
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.divider))),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(children: [
+        IconTile(icon, color: color),
+        const SizedBox(width: 14),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 16, color: AppColors.text))),
+        if (value != null) Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.text)),
+      ]),
+    );
+
 class _RequestsTabState extends State<RequestsTab> {
   late Future<dynamic> _f = _load();
 
@@ -110,25 +124,18 @@ class _RequestsTabState extends State<RequestsTab> {
         final dash = data['dash'] as Map;
         final reqs = data['requests'] as List;
         return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-          Section('Итоги', [
-            for (final cur in ['USD', 'UZS'])
-              ListTile(
-                dense: true,
-                title: Text('Долг клиентов, $cur'),
-                trailing: Text(money(dash['debt'][cur], cur), style: const TextStyle(fontSize: 16)),
-              ),
+          Section('Итоги', icon: Icons.bar_chart_rounded, [
+            _row(Icons.people_alt_rounded, AppColors.accentLight, 'Долг клиентов, USD', money(dash['debt']['USD'], 'USD')),
+            _row(Icons.savings_rounded, AppColors.purple, 'Долг клиентов, UZS', money(dash['debt']['UZS'], 'UZS')),
             for (final cur in ['USD', 'UZS'])
               if (dash['prepaid'][cur] != '0.00')
-                ListTile(dense: true, title: Text('Переплаты, $cur'), trailing: Text(money(dash['prepaid'][cur], cur))),
+                _row(Icons.account_balance_wallet_rounded, AppColors.orange, 'Переплаты, $cur', money(dash['prepaid'][cur], cur)),
             if ((dash['pending_transfers'] ?? 0) > 0)
-              ListTile(dense: true, title: Text('Передач ждут подтверждения клиента: ${dash['pending_transfers']}')),
+              _row(Icons.local_shipping_rounded, AppColors.orange, 'Ждут подтверждения клиента', '${dash['pending_transfers']}'),
             if (dash['rate'] != null)
-              ListTile(dense: true, title: Text('Курс ЦБ: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}')),
+              _row(Icons.sync_rounded, AppColors.green, 'Курс ЦБ: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}', null),
           ]),
-          if (reqs.isEmpty) const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('Новых заявок на оплату и возврат нет', textAlign: TextAlign.center),
-          ),
+          if (reqs.isEmpty) const EmptyState('Новых заявок на оплату\nи возврат нет'),
           for (final r in reqs) RequestCard(r, onChanged: _refresh),
         ]);
       },

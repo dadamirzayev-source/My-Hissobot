@@ -2,6 +2,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../widgets.dart';
 import 'catalog.dart';
 
@@ -112,7 +113,7 @@ class _ProductEditState extends State<ProductEdit> {
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (_, _) {},
-      child: Scaffold(
+      child: GlowScaffold(
         appBar: AppBar(title: Text(widget.id == null ? 'Новый товар' : 'Товар'), actions: [
           IconButton(onPressed: _busy ? null : _save, icon: const Icon(Icons.check)),
         ]),
@@ -179,7 +180,7 @@ class _ProductEditState extends State<ProductEdit> {
                   ),
                   const SizedBox(height: 8),
                   const Text('Остаток меняется только во вкладке «Склад» (пополнение с записью в журнал). '
-                      'Новая цена не меняет уже сделанные передачи.', style: TextStyle(color: Colors.grey)),
+                      'Новая цена не меняет уже сделанные передачи.', style: TextStyle(color: AppColors.muted)),
                   const SizedBox(height: 16),
                   FilledButton(onPressed: _busy ? null : _save, child: const Padding(
                       padding: EdgeInsets.all(12), child: Text('Сохранить'))),

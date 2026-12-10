@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'theme.dart';
 import 'screens/home.dart';
 import 'screens/lock.dart';
 import 'screens/login.dart';
@@ -25,7 +26,7 @@ class OwnerApp extends StatelessWidget {
       title: 'MY HISSOBOT',
       navigatorKey: navKey,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1F6FEB)), useMaterial3: true),
+      theme: buildTheme(),
       home: Api.i.token == null ? const LoginScreen() : const LockScreen(next: HomeScreen()),
     );
   }
