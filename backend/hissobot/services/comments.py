@@ -45,6 +45,7 @@ def add_decision_comment(db: Session, ref_type: str, ref_id: int, comment: str |
     if ev is not None and not ev.comment:
         ev.comment = comment
     else:
-        add_history(db, obj.client_id, f"{ref_type}_comment", actor, "Комментарий к решению", comment, ref_type, ref_id)
+        add_history(db, obj.client_id, f"{ref_type}_comment", actor, "Комментарий к решению", comment, ref_type, ref_id,
+                    text_uz="Qarorga izoh")
     db.commit()
     return obj

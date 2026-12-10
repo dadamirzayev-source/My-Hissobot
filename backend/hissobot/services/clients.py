@@ -25,7 +25,7 @@ def create_client(db: Session, name: str, phone: str | None = None, note: str | 
     c = Client(name=_name(name), phone=(phone or "").strip() or None, note=clean_comment(note), created_at=now())
     db.add(c)
     db.flush()
-    add_history(db, c.id, "client_created", "owner", "Клиент добавлен")
+    add_history(db, c.id, "client_created", "owner", "Клиент добавлен", text_uz="Mijoz qo‘shildi")
     db.commit()
     return c
 
@@ -109,7 +109,16 @@ def redeem_invite(db: Session, token: str, telegram_id: int, username: str | Non
     c.linked_at = now()
     inv.used_at = now()
     inv.used_by_telegram_id = telegram_id
-    add_history(db, c.id, "client_linked", "client", "Клиент подключил Telegram")
+    add_history(db, c.id, "client_linked", "client", "Клиент подключил Telegram", text_uz="Mijoz Telegramni ulab oldi")
+    db.commit()
+    return c
+
+
+def set_lang(db: Session, client_id: int, lang: str) -> Client:
+    if lang not in ("ru", "uz"):
+        raise DomainError("Неизвестный язык")
+    c = get_client(db, client_id)
+    c.lang = lang
     db.commit()
     return c
 
@@ -121,6 +130,7 @@ def unlink_telegram(db: Session, client_id: int) -> Client:
     c.telegram_id = None
     c.telegram_username = None
     c.linked_at = None
-    add_history(db, c.id, "client_unlinked", "owner", "Владелец отвязал Telegram клиента")
+    add_history(db, c.id, "client_unlinked", "owner", "Владелец отвязал Telegram клиента",
+                text_uz="Egasi mijozning Telegramini uzib qo‘ydi")
     db.commit()
     return c

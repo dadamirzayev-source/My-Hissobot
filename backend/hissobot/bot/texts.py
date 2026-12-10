@@ -1,21 +1,21 @@
-"""Тексты бота (русский). Пользовательский ввод всегда экранируется."""
+"""Тексты бота. Пользовательский ввод всегда экранируется. lang — язык клиента (ru/uz)."""
 
 import os
 from decimal import Decimal
 from html import escape
 from zoneinfo import ZoneInfo
 
+from hissobot.bot.i18n import T, t
 from hissobot.money import fmt_money, fmt_qty
 
 TZ = ZoneInfo(os.getenv("TZ_NAME", "Asia/Tashkent"))
 
-STATUS = {
-    "pending": "⏳ ждёт решения",
-    "confirmed": "✅ подтверждена",
-    "approved": "✅ подтверждена",
-    "rejected": "❌ отклонена",
-    "cancelled": "🚫 отменена",
-}
+
+def status(s: str, lang: str = "ru") -> str:
+    return t(lang, f"st_{s}") if f"st_{s}" in T else s
+
+
+STATUS = {k: status(k) for k in ("pending", "confirmed", "approved", "rejected", "cancelled")}
 
 
 def e(x) -> str:
@@ -26,22 +26,22 @@ def when(d) -> str:
     return d.astimezone(TZ).strftime("%d.%m.%Y %H:%M") if d else ""
 
 
-def balance_line(cur: str, v: Decimal) -> str:
+def balance_line(cur: str, v: Decimal, lang: str = "ru") -> str:
     if v > 0:
-        return f"долг {fmt_money(v, cur)}"
+        return f"{t(lang, 'debt')} {fmt_money(v, cur, lang)}"
     if v < 0:
-        return f"переплата (аванс) {fmt_money(-v, cur)}"
+        return f"{t(lang, 'prepaid')} {fmt_money(-v, cur, lang)}"
     return "0"
 
 
-def balance_block(balance: dict) -> str:
-    return "\n".join(f"  {cur}: <b>{balance_line(cur, Decimal(v))}</b>" for cur, v in sorted(balance.items()))
+def balance_block(balance: dict, lang: str = "ru") -> str:
+    return "\n".join(f"  {cur}: <b>{balance_line(cur, Decimal(v), lang)}</b>" for cur, v in sorted(balance.items()))
 
 
-def items_block(items) -> str:
+def items_block(items, lang: str = "ru") -> str:
     return "\n".join(
-        f"  • {e(i.product_name)} — {fmt_qty(i.qty)} {e(i.unit)} × {fmt_money(i.unit_price, i.currency)}"
-        f" = {fmt_money(i.line_total, i.currency)}"
+        f"  • {e(i.product_name)} — {fmt_qty(i.qty)} {e(i.unit)} × {fmt_money(i.unit_price, i.currency, lang)}"
+        f" = {fmt_money(i.line_total, i.currency, lang)}"
         for i in items
     )
 
@@ -50,39 +50,37 @@ def comment_line(label: str, text: str | None) -> str:
     return f"\n💬 {label}: <i>{e(text)}</i>" if text else ""
 
 
-def holdings_block(holdings) -> str:
+def holdings_block(holdings, lang: str = "ru") -> str:
     if not holdings:
-        return "  нет"
+        return t(lang, "none")
     return "\n".join(
-        f"  • {e(h.product_name)} — {fmt_qty(h.on_hand)} {e(h.unit)} по {fmt_money(h.unit_price, h.currency)}"
-        + (f" (в заявке на возврат {fmt_qty(h.pending_return)})" if h.pending_return else "")
+        f"  • {e(h.product_name)} — {fmt_qty(h.on_hand)} {e(h.unit)} {t(lang, 'at_price')} "
+        f"{fmt_money(h.unit_price, h.currency, lang)}"
+        + (f" ({t(lang, 'in_return')} {fmt_qty(h.pending_return)})" if h.pending_return else "")
         for h in holdings
     )
 
 
-def report_text(name: str, rep: dict) -> str:
+def report_text(name: str, rep: dict, lang: str = "ru") -> str:
     p = rep["pending"]
-    lines = [f"👤 <b>{e(name)}</b>", "", "💰 Баланс:", balance_block(rep["balance"]), "",
-             "📦 Товары на руках:", holdings_block(rep["holdings"])]
-    waiting = []
-    for t in p["transfers"]:
-        waiting.append(f"  • передача №{t.id} — ждёт подтверждения клиента")
-    for x in p["payments"]:
-        waiting.append(f"  • оплата №{x.id} на {fmt_money(x.amount, x.currency)} — ждёт владельца")
-    for r in p["returns"]:
-        waiting.append(f"  • возврат №{r.id} — ждёт владельца")
+    lines = [f"👤 <b>{e(name)}</b>", "", t(lang, "balance"), balance_block(rep["balance"], lang), "",
+             t(lang, "on_hand"), holdings_block(rep["holdings"], lang)]
+    waiting = [t(lang, "w_transfer", id=x.id) for x in p["transfers"]]
+    waiting += [t(lang, "w_payment", id=x.id, amount=fmt_money(x.amount, x.currency, lang)) for x in p["payments"]]
+    waiting += [t(lang, "w_return", id=x.id) for x in p["returns"]]
     if waiting:
-        lines += ["", "🕓 Ожидают решения:", *waiting]
+        lines += ["", t(lang, "waiting"), *waiting]
     return "\n".join(lines)
 
 
-def history_text(events, limit: int = 15) -> str:
+def history_text(events, limit: int = 15, lang: str = "ru") -> str:
     if not events:
-        return "История пока пустая."
-    out = ["📜 <b>История</b> (последние записи):"]
+        return t(lang, "history_empty")
+    out = [t(lang, "history_title")]
     for ev in events[:limit]:
-        who = {"owner": "владелец", "client": "клиент"}.get(ev.actor, "")
-        out.append(f"\n<b>{when(ev.created_at)}</b> · {who}\n{e(ev.text)}")
+        who = t(lang, f"actor_{ev.actor}") if ev.actor in ("owner", "client") else ""
+        text = ev.text_uz if lang == "uz" and ev.text_uz else ev.text
+        out.append(f"\n<b>{when(ev.created_at)}</b> · {who}\n{e(text)}")
         if ev.comment:
             out.append(f"💬 <i>{e(ev.comment)}</i>")
     return "\n".join(out)

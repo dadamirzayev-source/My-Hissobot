@@ -26,9 +26,9 @@ class Decision:
         self.status = self.obj.status
 
 
-def totals_text(items) -> str:
+def totals_text(items, lang: str = "ru") -> str:
     sums = ledger.sum_by_currency((i.currency, Decimal(i.line_total)) for i in items)
-    return ", ".join(fmt_money(v, c) for c, v in sorted(sums.items()))
+    return ", ".join(fmt_money(v, c, lang) for c, v in sorted(sums.items()))
 
 
 def create_transfer(db: Session, client_id: int, items: list[dict], comment: str | None = None) -> Transfer:
@@ -78,7 +78,8 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
     db.flush()
     add_history(db, client_id, "transfer_created", "owner",
                 f"Передача №{t.id} на {totals_text(t.items)} — ждёт подтверждения клиента",
-                comment, "transfer", t.id)
+                comment, "transfer", t.id,
+                text_uz=f"Tovar berish №{t.id}, {totals_text(t.items, 'uz')} — mijoz tasdig‘ini kutmoqda")
     db.commit()
     return t
 
@@ -117,14 +118,16 @@ def client_decide(db: Session, transfer_id: int, client_id: int, accept: bool, c
             ledger.post(db, t.client_id, cur, total, "transfer", f"transfer:{t.id}:{cur}")
         t.status = "confirmed"
         text = f"Клиент подтвердил получение по передаче №{t.id} на {totals_text(t.items)}"
+        text_uz = f"Mijoz tovar berish №{t.id} bo‘yicha qabul qilganini tasdiqladi: {totals_text(t.items, 'uz')}"
         kind = "transfer_confirmed"
     else:
         t.status = "rejected"
         text = f"Клиент отказался от передачи №{t.id}"
+        text_uz = f"Mijoz tovar berish №{t.id} dan voz kechdi"
         kind = "transfer_rejected"
     t.client_comment = comment
     t.decided_at = now()
-    add_history(db, t.client_id, kind, "client", text, comment, "transfer", t.id)
+    add_history(db, t.client_id, kind, "client", text, comment, "transfer", t.id, text_uz=text_uz)
     db.commit()
     return Decision(t, True)
 
@@ -141,7 +144,7 @@ def cancel_transfer(db: Session, transfer_id: int, comment: str | None = None) -
     t.status = "cancelled"
     t.decided_at = now()
     add_history(db, t.client_id, "transfer_cancelled", "owner", f"Владелец отменил передачу №{t.id}",
-                comment, "transfer", t.id)
+                comment, "transfer", t.id, text_uz=f"Egasi tovar berish №{t.id} ni bekor qildi")
     db.commit()
     return Decision(t, True)
 

@@ -32,7 +32,8 @@ def create_request(db: Session, client_id: int, amount, currency: str, comment: 
     db.flush()
     add_history(db, client_id, "payment_requested", "client",
                 f"Клиент сообщил об оплате {fmt_money(a, cur)} (заявка №{p.id}) — ждёт подтверждения",
-                comment, "payment", p.id)
+                comment, "payment", p.id,
+                text_uz=f"Mijoz {fmt_money(a, cur, 'uz')} to‘lov qilganini bildirdi (ariza №{p.id}) — tasdiq kutilmoqda")
     db.commit()
     return p
 
@@ -49,7 +50,8 @@ def owner_record(db: Session, client_id: int, amount, currency: str, comment: st
     db.flush()
     ledger.post(db, client_id, cur, -a, "payment", f"payment:{p.id}")
     add_history(db, client_id, "payment_recorded", "owner",
-                f"Владелец записал оплату {fmt_money(a, cur)} (№{p.id})", comment, "payment", p.id)
+                f"Владелец записал оплату {fmt_money(a, cur)} (№{p.id})", comment, "payment", p.id,
+                text_uz=f"Egasi {fmt_money(a, cur, 'uz')} to‘lovni yozib qo‘ydi (№{p.id})")
     db.commit()
     return p
 
@@ -72,12 +74,14 @@ def owner_decide(db: Session, payment_id: int, approve: bool, comment: str | Non
         ledger.post(db, p.client_id, p.currency, -Decimal(p.amount), "payment", f"payment:{p.id}")
         p.status = "approved"
         text, kind = f"Владелец подтвердил оплату {fmt_money(p.amount, p.currency)} (заявка №{p.id})", "payment_approved"
+        text_uz = f"Egasi {fmt_money(p.amount, p.currency, 'uz')} to‘lovni tasdiqladi (ariza №{p.id})"
     else:
         p.status = "rejected"
         text, kind = f"Владелец отклонил оплату {fmt_money(p.amount, p.currency)} (заявка №{p.id})", "payment_rejected"
+        text_uz = f"Egasi {fmt_money(p.amount, p.currency, 'uz')} to‘lovni rad etdi (ariza №{p.id})"
     p.owner_comment = comment
     p.decided_at = now()
-    add_history(db, p.client_id, kind, "owner", text, comment, "payment", p.id)
+    add_history(db, p.client_id, kind, "owner", text, comment, "payment", p.id, text_uz=text_uz)
     db.commit()
     return Decision(p, True)
 
@@ -94,7 +98,7 @@ def client_cancel(db: Session, payment_id: int, client_id: int) -> Decision:
     p.status = "cancelled"
     p.decided_at = now()
     add_history(db, p.client_id, "payment_cancelled", "client", f"Клиент отменил заявку на оплату №{p.id}",
-                None, "payment", p.id)
+                None, "payment", p.id, text_uz=f"Mijoz to‘lov arizasi №{p.id} ni bekor qildi")
     db.commit()
     return Decision(p, True)
 

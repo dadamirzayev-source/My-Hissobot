@@ -9,6 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardMarkup
 
 from hissobot.bot import texts as tx
+from hissobot.bot.i18n import both, t
 from hissobot.bot.notifier import (
     TelegramNotifier,
     in_db,
@@ -25,24 +26,36 @@ from hissobot.services.comments import add_decision_comment
 from hissobot.services.holdings import client_holdings
 from hissobot.services.notify import Notifier
 
-# кнопки клиента
-C_BAL, C_GOODS, C_HIST = "💰 Баланс", "📦 Мои товары", "📜 История"
-C_PAY, C_RET, C_REQ = "💵 Я оплатил", "↩️ Вернуть товар", "🕓 Мои заявки"
+# кнопки клиента (на двух языках)
+C_BAL, C_GOODS, C_HIST = both("btn_balance"), both("btn_goods"), both("btn_history")
+C_PAY, C_RET, C_REQ, C_LANG = both("btn_pay"), both("btn_return"), both("btn_requests"), both("btn_lang")
 # кнопки владельца
 O_REQ, O_CLIENTS, O_STOCK = "🔔 Заявки", "👥 Клиенты", "📦 Склад"
-BUTTONS = {C_BAL, C_GOODS, C_HIST, C_PAY, C_RET, C_REQ, O_REQ, O_CLIENTS, O_STOCK}
+BUTTONS = C_BAL | C_GOODS | C_HIST | C_PAY | C_RET | C_REQ | C_LANG | {O_REQ, O_CLIENTS, O_STOCK}
 
-CLIENT_MENU = ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
-    [KeyboardButton(text=C_BAL), KeyboardButton(text=C_GOODS)],
-    [KeyboardButton(text=C_PAY), KeyboardButton(text=C_RET)],
-    [KeyboardButton(text=C_REQ), KeyboardButton(text=C_HIST)],
-])
+
+def client_menu(lang: str | None) -> ReplyKeyboardMarkup:
+    b = lambda key: KeyboardButton(text=t(lang, key))  # noqa: E731
+    return ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
+        [b("btn_balance"), b("btn_goods")],
+        [b("btn_pay"), b("btn_return")],
+        [b("btn_requests"), b("btn_history")],
+        [b("btn_lang")],
+    ])
+
+
+LANG_KB = kb([("🇷🇺 Русский", "lang:ru"), ("🇺🇿 O‘zbekcha", "lang:uz")])
+
+
+def skip_kb(lang=None):
+    return kb([(t(lang, "btn_skip"), "skip")], [(t(lang, "btn_cancel"), "cancel")])
+
+
+def cancel_kb(lang=None):
+    return kb([(t(lang, "btn_cancel"), "cancel")])
 OWNER_MENU = ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
     [KeyboardButton(text=O_REQ)], [KeyboardButton(text=O_CLIENTS), KeyboardButton(text=O_STOCK)],
 ])
-
-SKIP_KB = kb([("Без комментария", "skip")], [("Отмена", "cancel")])
-CANCEL_KB = kb([("Отмена", "cancel")])
 
 
 class Flow(StatesGroup):
@@ -51,19 +64,25 @@ class Flow(StatesGroup):
     ret_qty = State()
 
 
-async def who(tg_id: int) -> tuple[str | None, int | None]:
-    """('owner', owner_id) | ('client', client_id) | (None, None)"""
+async def who3(tg_id: int) -> tuple[str | None, int | None, str]:
+    """('owner', None, 'ru') | ('client', client_id, язык) | (None, None, 'ru')"""
     def f(db):
         if auth.is_owner(db, tg_id):
-            return "owner", None
+            return "owner", None, "ru"
         c = clients.client_by_telegram(db, tg_id)
-        return ("client", c.id) if c else (None, None)
+        return ("client", c.id, c.lang or "ru") if c else (None, None, "ru")
 
     return await in_db(f)
 
 
+async def who(tg_id: int) -> tuple[str | None, int | None]:
+    role, cid, _ = await who3(tg_id)
+    return role, cid
+
+
 NOT_LINKED = ("Здравствуйте! Этот бот ведёт учёт товара и оплат.\n"
-              "Чтобы подключиться, откройте ссылку-приглашение, которую вам прислал владелец.")
+              "Чтобы подключиться, откройте ссылку-приглашение, которую вам прислал владелец.\n\n"
+              "Assalomu alaykum! Ulanish uchun egasi yuborgan taklif havolasini oching.")
 
 
 def build(token: str, notifier: Notifier | None = None) -> tuple[Bot, Dispatcher, Notifier]:
@@ -89,30 +108,57 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
             except DomainError as err:
                 await m.answer(f"⚠️ {tx.e(err.message)}")
                 return
-            await m.answer(f"✅ Готово, <b>{tx.e(c.name)}</b>! Вы подключены.\n"
-                           "Здесь вы будете подтверждать получение товара, сообщать об оплате и возвратах, "
-                           "и видеть свой баланс и историю.", reply_markup=CLIENT_MENU)
+            if c.lang:
+                await m.answer(t(c.lang, "welcome", name=tx.e(c.name)), reply_markup=client_menu(c.lang))
+            else:  # первый вход — сначала язык
+                await m.answer(t("ru", "choose_lang"), reply_markup=LANG_KB)
             return
-        role, _ = await who(m.from_user.id)
+        role, _, lang = await who3(m.from_user.id)
         if role == "owner":
             await m.answer("Меню владельца. Здесь приходят заявки на оплату и возврат.", reply_markup=OWNER_MENU)
         elif role == "client":
-            await m.answer("Главное меню.", reply_markup=CLIENT_MENU)
+            await m.answer(t(lang, "main_menu"), reply_markup=client_menu(lang))
         else:
             await m.answer(NOT_LINKED)
 
+    # ---------- язык клиента ----------
+
+    @r.message(F.text.in_(C_LANG))
+    async def c_lang(m: Message, state: FSMContext):
+        await state.clear()
+        await m.answer(t("ru", "choose_lang"), reply_markup=LANG_KB)
+
+    @r.callback_query(F.data.regexp(r"^lang:(ru|uz)$"))
+    async def c_lang_set(cb: CallbackQuery, state: FSMContext):
+        role, cid = await who(cb.from_user.id)
+        if role != "client":
+            await cb.answer("Нет доступа / Ruxsat yo‘q", show_alert=True)
+            return
+        lang = cb.data[5:]
+
+        def f(db):
+            first_time = db.get(Client, cid).lang is None
+            return clients.set_lang(db, cid, lang), first_time
+
+        c, first = await in_db(f)
+        await cb.answer()
+        await cb.message.edit_reply_markup(reply_markup=None)
+        await cb.message.answer(t(lang, "welcome", name=tx.e(c.name)) if first else t(lang, "lang_set"),
+                                reply_markup=client_menu(lang))
+
     # ---------- общий шаг «комментарий» ----------
 
-    async def ask_comment(target: Message | CallbackQuery, state: FSMContext, action: str, **data):
+    async def ask_comment(target: Message | CallbackQuery, state: FSMContext, action: str, lang="ru", **data):
         msg = target.message if isinstance(target, CallbackQuery) else target
         await state.set_state(Flow.comment)
         await state.update_data(action=action, **data)
-        await msg.answer("Напишите комментарий одним сообщением или нажмите «Без комментария».", reply_markup=SKIP_KB)
+        await msg.answer(t(lang, "ask_comment"), reply_markup=skip_kb(lang))
 
     @r.callback_query(F.data == "cancel")
     async def cancel(cb: CallbackQuery, state: FSMContext):
         await state.clear()
-        await cb.message.edit_text("Действие отменено.")
+        _, _, lang = await who3(cb.from_user.id)
+        await cb.message.edit_text(t(lang, "cancelled_action"))
         await cb.answer()
 
     @r.callback_query(F.data == "skip", Flow.comment)
@@ -129,7 +175,8 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         data = await state.get_data()
         await state.clear()
         action = data.get("action")
-        role, client_id = await who(tg_id)
+        role, client_id, lang = await who3(tg_id)
+        menu = client_menu(lang) if role == "client" else OWNER_MENU
         try:
             if action == "cmt" and comment:
                 ref_type, rid = data["ref_type"], data["id"]
@@ -139,23 +186,21 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
                 await in_db(lambda db: add_decision_comment(db, ref_type, rid, comment,
                                                              client_id if role == "client" else None))
                 await notifier.comment_added(f"{ref_type}:{rid}")
-                await msg.answer("💬 Комментарий сохранён и отправлен.",
-                                 reply_markup=CLIENT_MENU if role == "client" else OWNER_MENU)
+                await msg.answer(t(lang, "comment_saved"), reply_markup=menu)
             elif action == "cmt":
-                await msg.answer("Хорошо, без комментария.", reply_markup=CLIENT_MENU if role == "client" else OWNER_MENU)
+                await msg.answer(t(lang, "no_comment"), reply_markup=menu)
             elif action == "pay_new" and role == "client":
                 p = await in_db(lambda db: payments.create_request(db, client_id, data["amount"], data["currency"], comment))
                 await notifier.payment_created(p.id)
-                await msg.answer(f"✅ Заявка на оплату №{p.id} на {fmt_money(p.amount, p.currency)} отправлена владельцу. "
-                                 "Баланс изменится после его подтверждения.", reply_markup=CLIENT_MENU)
+                await msg.answer(t(lang, "pay_sent", id=p.id, amount=fmt_money(p.amount, p.currency, lang)),
+                                 reply_markup=menu)
             elif action == "ret_new" and role == "client":
                 rr = await in_db(lambda db: returns.create_request(
                     db, client_id, [{"transfer_item_id": data["tid"], "qty": data["qty"]}], comment))
                 await notifier.return_created(rr.id)
-                await msg.answer(f"✅ Заявка на возврат №{rr.id} отправлена владельцу. "
-                                 "Баланс изменится после его подтверждения.", reply_markup=CLIENT_MENU)
+                await msg.answer(t(lang, "return_sent", id=rr.id), reply_markup=menu)
             else:
-                await msg.answer("Действие устарело. Откройте меню заново: /start")
+                await msg.answer(t(lang, "stale"))
         except DomainError as err:
             await msg.answer(f"⚠️ {tx.e(err.message)}")
 
@@ -167,15 +212,15 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         await state.clear()
         kind, verdict, sid = cb.data.split(":")
         rid, ok = int(sid), verdict == "ok"
-        role, client_id = await who(cb.from_user.id)
+        role, client_id, lang = await who3(cb.from_user.id)
         need = "client" if kind == "t" else "owner"
         if role != need:
-            await cb.answer("Нет доступа", show_alert=True)
+            await cb.answer(t(lang, "no_access"), show_alert=True)
             return
         try:
             if kind == "t":
                 d = await in_db(lambda db: transfers.client_decide(db, rid, client_id, ok))
-                done = "✅ Получение подтверждено" if ok else "❌ Вы отказались от передачи"
+                done = t(lang, "transfer_ok") if ok else t(lang, "transfer_no")
                 ref_type, notify = "transfer", notifier.transfer_decided
             elif kind == "p":
                 d = await in_db(lambda db: payments.owner_decide(db, rid, ok))
@@ -191,20 +236,19 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         await cb.answer()
         if not d.changed:
             await cb.message.edit_reply_markup(reply_markup=None)
-            await cb.message.answer(f"Заявка №{rid} уже обработана: {tx.STATUS.get(d.status, d.status)}.")
+            await cb.message.answer(t(lang, "already_done", id=rid, status=tx.status(d.status, lang)))
             return
         await cb.message.edit_text(f"{cb.message.html_text}\n\n<b>{done}</b>")
         await notify(rid)
         extra = ""
         if kind == "t" and ok:
             bal = await in_db(lambda db: ledger.balance(db, client_id))
-            extra = f"\n\nВаш баланс:\n{tx.balance_block(bal)}"
+            extra = f"\n\n{t(lang, 'your_balance')}\n{tx.balance_block(bal, lang)}"
         elif kind != "t":
             extra = " Клиент получил уведомление."
         await state.set_state(Flow.comment)
         await state.update_data(action="cmt", ref_type=ref_type, id=rid)
-        await cb.message.answer(f"{done}.{extra}\n\nЕсли нужно, напишите комментарий одним сообщением "
-                                "(он сохранится в истории), или нажмите «Без комментария».", reply_markup=SKIP_KB)
+        await cb.message.answer(f"{done}.{extra}\n\n{t(lang, 'after_decision_comment')}", reply_markup=skip_kb(lang))
 
     @r.callback_query(F.data.regexp(r"^lg:(ok|no):"))
     async def login_decision(cb: CallbackQuery):
@@ -220,145 +264,148 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
 
     # ---------- клиент ----------
 
-    async def client_only(m: Message) -> int | None:
-        role, client_id = await who(m.from_user.id)
+    async def client_only(m: Message) -> tuple[int | None, str]:
+        role, client_id, lang = await who3(m.from_user.id)
         if role != "client":
-            await m.answer(NOT_LINKED if role is None else "Это кнопка клиента.")
-            return None
-        return client_id
+            await m.answer(NOT_LINKED if role is None else t(lang, "client_button"))
+            return None, lang
+        return client_id, lang
 
-    @r.message(F.text == C_BAL)
+    @r.message(F.text.in_(C_BAL))
     async def c_balance(m: Message, state: FSMContext):
         await state.clear()
-        cid = await client_only(m)
+        cid, lang = await client_only(m)
         if cid:
-            text = await in_db(lambda db: tx.report_text(db.get(Client, cid).name, reports.client_report(db, cid, 0)))
-            await m.answer(text, reply_markup=CLIENT_MENU)
+            text = await in_db(lambda db: tx.report_text(db.get(Client, cid).name, reports.client_report(db, cid, 0), lang))
+            await m.answer(text, reply_markup=client_menu(lang))
 
-    @r.message(F.text == C_GOODS)
+    @r.message(F.text.in_(C_GOODS))
     async def c_goods(m: Message, state: FSMContext):
         await state.clear()
-        cid = await client_only(m)
+        cid, lang = await client_only(m)
         if cid:
             hs = await in_db(lambda db: client_holdings(db, cid))
-            await m.answer("📦 <b>Товары у вас на руках</b>\n" + tx.holdings_block(hs))
+            await m.answer(t(lang, "goods_title") + "\n" + tx.holdings_block(hs, lang))
 
-    @r.message(F.text == C_HIST)
+    @r.message(F.text.in_(C_HIST))
     async def c_hist(m: Message, state: FSMContext):
         await state.clear()
-        cid = await client_only(m)
+        cid, lang = await client_only(m)
         if cid:
-            await m.answer(await in_db(lambda db: tx.history_text(reports.history(db, cid))))
+            await m.answer(await in_db(lambda db: tx.history_text(reports.history(db, cid), lang=lang)))
 
-    @r.message(F.text == C_PAY)
+    @r.message(F.text.in_(C_PAY))
     async def c_pay(m: Message, state: FSMContext):
         await state.clear()
-        if await client_only(m):
-            await m.answer("В какой валюте вы оплатили?",
-                           reply_markup=kb([("Доллары (USD)", "pc:USD"), ("Сумы (UZS)", "pc:UZS")], [("Отмена", "cancel")]))
+        cid, lang = await client_only(m)
+        if cid:
+            await m.answer(t(lang, "pay_currency"),
+                           reply_markup=kb([(t(lang, "cur_usd"), "pc:USD"), (t(lang, "cur_uzs"), "pc:UZS")],
+                                           [(t(lang, "btn_cancel"), "cancel")]))
 
     @r.callback_query(F.data.startswith("pc:"))
     async def c_pay_cur(cb: CallbackQuery, state: FSMContext):
         cur = cb.data[3:]
+        _, _, lang = await who3(cb.from_user.id)
         await state.set_state(Flow.pay_amount)
         await state.update_data(currency=cur)
-        await cb.message.edit_text(f"Введите сумму оплаты в {cur}, например 150 или 1 250 000.", reply_markup=CANCEL_KB)
+        await cb.message.edit_text(t(lang, "pay_amount", cur=cur), reply_markup=cancel_kb(lang))
         await cb.answer()
 
     @r.message(Flow.pay_amount, F.text, ~F.text.in_(BUTTONS))
     async def c_pay_amount(m: Message, state: FSMContext):
         from hissobot.money import money
+        _, _, lang = await who3(m.from_user.id)
         try:
             amount = money(m.text, "Сумма")
             if amount <= 0:
                 raise DomainError("Сумма должна быть больше нуля")
-        except DomainError as err:
-            await m.answer(f"⚠️ {tx.e(err.message)}. Введите сумму ещё раз.", reply_markup=CANCEL_KB)
+        except DomainError:
+            await m.answer(t(lang, "bad_amount"), reply_markup=cancel_kb(lang))
             return
         data = await state.get_data()
-        await ask_comment(m, state, "pay_new", amount=str(amount), currency=data["currency"])
+        await ask_comment(m, state, "pay_new", lang=lang, amount=str(amount), currency=data["currency"])
 
-    @r.message(F.text == C_RET)
+    @r.message(F.text.in_(C_RET))
     async def c_ret(m: Message, state: FSMContext):
         await state.clear()
-        cid = await client_only(m)
+        cid, lang = await client_only(m)
         if not cid:
             return
         hs = [h for h in await in_db(lambda db: client_holdings(db, cid)) if h.returnable > 0]
         if not hs:
-            await m.answer("Сейчас нечего возвращать: на руках нет товара (или он уже в заявках на возврат).")
+            await m.answer(t(lang, "nothing_to_return"))
             return
-        rows = [[(f"{h.product_name[:28]} · {fmt_qty(h.returnable)} {h.unit} · {fmt_money(h.unit_price, h.currency)}",
+        rows = [[(f"{h.product_name[:28]} · {fmt_qty(h.returnable)} {h.unit} · {fmt_money(h.unit_price, h.currency, lang)}",
                   f"ri:{h.transfer_item_id}")] for h in hs[:30]]
-        rows.append([("Отмена", "cancel")])
-        await m.answer("Какой товар возвращаете?", reply_markup=kb(*rows))
+        rows.append([(t(lang, "btn_cancel"), "cancel")])
+        await m.answer(t(lang, "which_return"), reply_markup=kb(*rows))
 
     @r.callback_query(F.data.startswith("ri:"))
     async def c_ret_item(cb: CallbackQuery, state: FSMContext):
-        role, cid = await who(cb.from_user.id)
+        role, cid, lang = await who3(cb.from_user.id)
         if role != "client":
-            await cb.answer("Нет доступа", show_alert=True)
+            await cb.answer(t(lang, "no_access"), show_alert=True)
             return
         tid = int(cb.data[3:])
         h = next((h for h in await in_db(lambda db: client_holdings(db, cid)) if h.transfer_item_id == tid), None)
         if h is None:
-            await cb.answer("Этого товара нет у вас на руках", show_alert=True)
+            await cb.answer(t(lang, "not_on_hand"), show_alert=True)
             return
         await state.set_state(Flow.ret_qty)
         await state.update_data(tid=tid)
-        await cb.message.edit_text(f"«{tx.e(h.product_name)}»: сколько возвращаете? "
-                                   f"Можно не больше {fmt_qty(h.returnable)} {tx.e(h.unit)}.", reply_markup=CANCEL_KB)
+        await cb.message.edit_text(t(lang, "how_many", name=tx.e(h.product_name), max=fmt_qty(h.returnable),
+                                     unit=tx.e(h.unit)), reply_markup=cancel_kb(lang))
         await cb.answer()
 
     @r.message(Flow.ret_qty, F.text, ~F.text.in_(BUTTONS))
     async def c_ret_qty(m: Message, state: FSMContext):
         from hissobot.money import qty as to_qty
+        _, cid, lang = await who3(m.from_user.id)
         try:
             q = to_qty(m.text)
             if q <= 0:
                 raise DomainError("Количество должно быть больше нуля")
-        except DomainError as err:
-            await m.answer(f"⚠️ {tx.e(err.message)}. Введите количество ещё раз.", reply_markup=CANCEL_KB)
+        except DomainError:
+            await m.answer(t(lang, "bad_qty"), reply_markup=cancel_kb(lang))
             return
         data = await state.get_data()
-        _, cid = await who(m.from_user.id)
         h = next((h for h in await in_db(lambda db: client_holdings(db, cid)) if h.transfer_item_id == data["tid"]), None)
         if h is None or q > h.returnable:
             limit = fmt_qty(h.returnable) if h else "0"
-            await m.answer(f"⚠️ Нельзя вернуть больше, чем получено: не больше {limit}. Введите количество ещё раз.",
-                           reply_markup=CANCEL_KB)
+            await m.answer(t(lang, "too_many", max=limit), reply_markup=cancel_kb(lang))
             return
-        await ask_comment(m, state, "ret_new", tid=data["tid"], qty=str(q))
+        await ask_comment(m, state, "ret_new", lang=lang, tid=data["tid"], qty=str(q))
 
-    @r.message(F.text == C_REQ)
+    @r.message(F.text.in_(C_REQ))
     async def c_requests(m: Message, state: FSMContext):
         await state.clear()
-        cid = await client_only(m)
+        cid, lang = await client_only(m)
         if not cid:
             return
 
         def f(db):
-            return reports.pending(db, cid), [(t.id, transfer_for_client(db, t)) for t in
+            return reports.pending(db, cid), [(x.id, transfer_for_client(db, x, lang)) for x in
                                               transfers.list_transfers(db, cid, "pending")]
 
         pend, trs = await in_db(f)
         if not (pend["payments"] or pend["returns"] or trs):
-            await m.answer("Заявок, ожидающих решения, нет.")
+            await m.answer(t(lang, "no_requests"))
             return
         for tid, text in trs:
-            await m.answer(text, reply_markup=kb([("✅ Получил", f"t:ok:{tid}"), ("❌ Отказаться", f"t:no:{tid}")]))
+            await m.answer(text, reply_markup=kb([(t(lang, "btn_received"), f"t:ok:{tid}"),
+                                                  (t(lang, "btn_refuse"), f"t:no:{tid}")]))
         for p in pend["payments"]:
-            await m.answer(f"💵 Оплата №{p.id} на {fmt_money(p.amount, p.currency)} — ждёт подтверждения владельца.",
-                           reply_markup=kb([("Отменить заявку", f"cp:{p.id}")]))
+            await m.answer(t(lang, "req_payment", id=p.id, amount=fmt_money(p.amount, p.currency, lang)),
+                           reply_markup=kb([(t(lang, "btn_cancel_req"), f"cp:{p.id}")]))
         for rr in pend["returns"]:
-            await m.answer(f"↩️ Возврат №{rr.id} — ждёт решения владельца.",
-                           reply_markup=kb([("Отменить заявку", f"cr:{rr.id}")]))
+            await m.answer(t(lang, "req_return", id=rr.id), reply_markup=kb([(t(lang, "btn_cancel_req"), f"cr:{rr.id}")]))
 
     @r.callback_query(F.data.regexp(r"^c(p|r):\d+$"))
     async def c_cancel_req(cb: CallbackQuery):
-        role, cid = await who(cb.from_user.id)
+        role, cid, lang = await who3(cb.from_user.id)
         if role != "client":
-            await cb.answer("Нет доступа", show_alert=True)
+            await cb.answer(t(lang, "no_access"), show_alert=True)
             return
         kind, sid = cb.data[1], int(cb.data[3:])
         svc = payments if kind == "p" else returns
@@ -367,7 +414,7 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         except DomainError as err:
             await cb.answer(err.message, show_alert=True)
             return
-        await cb.message.edit_text("Заявка отменена." if d.changed else "Заявка уже обработана.")
+        await cb.message.edit_text(t(lang, "req_cancelled") if d.changed else t(lang, "req_already"))
         await cb.answer()
 
     # ---------- владелец ----------
@@ -455,11 +502,11 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
 
     @r.message(F.text)
     async def fallback(m: Message, state: FSMContext):
-        role, _ = await who(m.from_user.id)
+        role, _, lang = await who3(m.from_user.id)
         if role == "owner":
             await m.answer("Выберите действие в меню.", reply_markup=OWNER_MENU)
         elif role == "client":
-            await m.answer("Выберите действие в меню.", reply_markup=CLIENT_MENU)
+            await m.answer(t(lang, "use_menu"), reply_markup=client_menu(lang))
         else:
             await m.answer(NOT_LINKED)
 

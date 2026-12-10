@@ -73,7 +73,8 @@ def create_request(db: Session, client_id: int, items: list[dict], comment: str 
     db.flush()
     add_history(db, client_id, "return_requested", "client",
                 f"Клиент просит принять возврат: {describe(r, holdings)} на {totals_text(r.items)} (заявка №{r.id})",
-                comment, "return", r.id)
+                comment, "return", r.id,
+                text_uz=f"Mijoz tovarni qaytarmoqchi: {describe(r, holdings)}, {totals_text(r.items, 'uz')} (ariza №{r.id})")
     db.commit()
     return r
 
@@ -116,12 +117,14 @@ def owner_decide(db: Session, rid: int, approve: bool, comment: str | None = Non
             ledger.post(db, r.client_id, cur, -total, "return", f"return:{r.id}:{cur}")
         r.status = "approved"
         text, kind = f"Владелец принял возврат №{r.id}: {describe(r)} на {totals_text(r.items)}", "return_approved"
+        text_uz = f"Egasi qaytarish №{r.id} ni qabul qildi: {describe(r)}, {totals_text(r.items, 'uz')}"
     else:
         r.status = "rejected"
         text, kind = f"Владелец отклонил возврат №{r.id}: {describe(r)}", "return_rejected"
+        text_uz = f"Egasi qaytarish №{r.id} ni rad etdi: {describe(r)}"
     r.owner_comment = comment
     r.decided_at = now()
-    add_history(db, r.client_id, kind, "owner", text, comment, "return", r.id)
+    add_history(db, r.client_id, kind, "owner", text, comment, "return", r.id, text_uz=text_uz)
     db.commit()
     return Decision(r, True)
 
@@ -138,7 +141,7 @@ def client_cancel(db: Session, rid: int, client_id: int) -> Decision:
     r.status = "cancelled"
     r.decided_at = now()
     add_history(db, r.client_id, "return_cancelled", "client", f"Клиент отменил заявку на возврат №{r.id}",
-                None, "return", r.id)
+                None, "return", r.id, text_uz=f"Mijoz qaytarish arizasi №{r.id} ni bekor qildi")
     db.commit()
     return Decision(r, True)
 

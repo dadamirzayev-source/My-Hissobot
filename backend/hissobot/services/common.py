@@ -33,9 +33,10 @@ def add_history(
     comment: str | None = None,
     ref_type: str | None = None,
     ref_id: int | None = None,
+    text_uz: str | None = None,
 ) -> HistoryEvent:
     ev = HistoryEvent(
-        client_id=client_id, kind=kind, actor=actor, text=text, comment=comment,
+        client_id=client_id, kind=kind, actor=actor, text=text, text_uz=text_uz, comment=comment,
         ref_type=ref_type, ref_id=ref_id, created_at=now(),
     )
     db.add(ev)

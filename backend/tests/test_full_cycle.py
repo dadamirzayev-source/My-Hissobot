@@ -105,6 +105,8 @@ async def test_full_cycle(api, db, tg, notifier):
 
     # Клиент открывает ссылку-приглашение
     await client_tg.say(f"/start inv_{inv['token']}")
+    assert "Tilni tanlang" in session.texts(CLIENT)[-1]  # первый вход — выбор языка
+    await client_tg.press("lang:ru")
     assert "Вы подключены" in session.texts(CLIENT)[-1]
     assert api.get(f"/api/clients/{cl['id']}").json()["client"]["telegram_linked"] is True
 
@@ -236,3 +238,32 @@ async def test_owner_reject_closes_request_without_comment(db, tg, setup, notifi
     ev = [e for e in reports.history(db, setup["a"]) if e.kind == "payment_rejected"][0]
     assert ev.comment == "Денег на карте нет"
     assert ("comment_added", f"payment:{p.id}") in notifier.events
+
+
+async def test_client_language(api, db, tg, notifier):
+    """Клиент выбирает язык при входе и может поменять его из меню; язык хранится у клиента."""
+    from hissobot.bot.i18n import t
+    from hissobot.models import Client
+
+    session, user = tg
+    me = user(7007)
+    cl = api.post("/api/clients", json={"name": "Bobur"}).json()
+    inv = api.post(f"/api/clients/{cl['id']}/invite").json()
+    await me.say(f"/start inv_{inv['token']}")
+    assert "lang:uz" in session.buttons()
+    await me.press("lang:uz")
+    assert session.texts(7007)[-1] == t("uz", "welcome", name="Bobur")
+    db.expire_all()
+    assert db.get(Client, cl["id"]).lang == "uz"
+
+    await me.say(t("uz", "btn_balance"))  # кнопка меню на узбекском работает
+    assert "Balans" in session.texts(7007)[-1] or "balans" in session.texts(7007)[-1].lower()
+
+    await me.say(t("uz", "btn_lang"))  # смена языка из меню
+    assert "Tilni tanlang" in session.texts(7007)[-1]
+    await me.press("lang:ru")
+    assert session.texts(7007)[-1] == t("ru", "lang_set")
+    db.expire_all()
+    assert db.get(Client, cl["id"]).lang == "ru"
+    await me.say(t("ru", "btn_balance"))
+    assert "Bobur" in session.texts(7007)[-1]

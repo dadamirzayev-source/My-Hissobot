@@ -45,14 +45,14 @@ def check_currency(cur: str) -> str:
     return cur
 
 
-def fmt_money(amount: Decimal, currency: str) -> str:
+def fmt_money(amount: Decimal, currency: str, lang: str = "ru") -> str:
     """1234567.5 UZS -> '1 234 567,50 сум'; 12.5 USD -> '$12,50'."""
     a = Decimal(amount).quantize(CENT)
     sign = "−" if a < 0 else ""
     whole, frac = f"{abs(a):.2f}".split(".")
     whole = f"{int(whole):,}".replace(",", " ")
     body = whole if (currency == "UZS" and frac == "00") else f"{whole},{frac}"
-    return f"{sign}${body}" if currency == "USD" else f"{sign}{body} сум"
+    return f"{sign}${body}" if currency == "USD" else f"{sign}{body} {'so‘m' if lang == 'uz' else 'сум'}"
 
 
 def fmt_qty(q: Decimal) -> str:

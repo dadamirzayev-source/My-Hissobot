@@ -75,6 +75,7 @@ class Client(Base):
     note: Mapped[str | None] = mapped_column(Text)
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     telegram_username: Mapped[str | None] = mapped_column(String(100))
+    lang: Mapped[str | None] = mapped_column(String(2))  # язык бота клиента: ru | uz
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -279,6 +280,7 @@ class HistoryEvent(Base):
     ref_id: Mapped[int | None] = mapped_column()
     actor: Mapped[str] = mapped_column(String(10))  # owner | client | system
     text: Mapped[str] = mapped_column(Text)
+    text_uz: Mapped[str | None] = mapped_column(Text)  # тот же текст на узбекском (для клиента)
     comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
