@@ -61,7 +61,6 @@ class _TransferScreenState extends State<TransferScreen> {
   Future<_Line?> _editLine({Map? product, Dec? agreed, _Line? line}) async {
     final free = product == null && line?.productId == null;
     final name = TextEditingController(text: line?.name ?? '');
-    final unit = TextEditingController(text: line?.unit ?? 'шт');
     final qtyC = TextEditingController(text: line != null ? qty(line.qty.toApi()) : '');
     final std = line?.standard ?? (product != null ? _standard(product) : null);
     final priceC = TextEditingController(
@@ -80,6 +79,7 @@ class _TransferScreenState extends State<TransferScreen> {
           final pr = Dec.tryParse(priceC.text);
           if (free && name.text.trim().isEmpty) return set(() => err = 'Напишите название товара');
           if (q == null || !q.isPositive) return set(() => err = 'Укажите количество');
+          if (q != q.round(0)) return set(() => err = 'Количество — целое число штук');
           if (pr == null || pr.isNegative) return set(() => err = 'Укажите цену за единицу');
           if (!widget.purchase && product != null) {
             final avail = Dec.parse(product['available']) - _reserved(product['id']) + (line?.qty ?? Dec.zero);
@@ -90,7 +90,7 @@ class _TransferScreenState extends State<TransferScreen> {
               _Line(
                 productId: line?.productId ?? product?['id'],
                 name: free ? name.text.trim() : title,
-                unit: free ? (unit.text.trim().isEmpty ? 'шт' : unit.text.trim()) : (line?.unit ?? product!['unit']),
+                unit: free ? 'шт' : (line?.unit ?? product!['unit']),
                 currency: cur,
                 qty: q,
                 price: pr.round(2),
@@ -104,9 +104,8 @@ class _TransferScreenState extends State<TransferScreen> {
         final qtyField = TextField(
           controller: qtyC,
           autofocus: !free,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: 'Количество', isDense: true,
-              suffixText: free ? null : (line?.unit ?? product?['unit'])),
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Количество, шт', isDense: true),
         );
         final priceField = TextField(
           controller: priceC,
@@ -128,11 +127,8 @@ class _TransferScreenState extends State<TransferScreen> {
                 TextField(controller: name, autofocus: line == null, textCapitalization: TextCapitalization.sentences,
                     decoration: const InputDecoration(labelText: 'Наименование', isDense: true)),
                 gap,
-                Row(children: [
-                  Expanded(
-                    child: TextField(controller: unit,
-                        decoration: const InputDecoration(labelText: 'Ед. (шт, кг)', isDense: true)),
-                  ),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  const Text('Валюта:', style: TextStyle(color: AppColors.muted)),
                   const SizedBox(width: 10),
                   SegmentedButton<String>(
                     showSelectedIcon: false,
