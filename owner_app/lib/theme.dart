@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 /// Оформление: тёмно-синий фон со светящимися волнами, «стеклянные» карточки с голубой подсветкой.
