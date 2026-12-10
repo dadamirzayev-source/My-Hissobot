@@ -20,7 +20,7 @@ ZERO = Decimal("0")
 class Holding:
     transfer_item_id: int
     transfer_id: int
-    product_id: int
+    product_id: int | None
     product_name: str
     unit: str
     unit_price: Decimal
@@ -93,4 +93,4 @@ def on_hand_by_product(db: Session) -> dict[int, Decimal]:
             .group_by(TransferItem.product_id)
         ).all()
     )
-    return {pid: Decimal(v) - Decimal(back.get(pid, 0)) for pid, v in got.items()}
+    return {pid: Decimal(v) - Decimal(back.get(pid, 0)) for pid, v in got.items() if pid is not None}

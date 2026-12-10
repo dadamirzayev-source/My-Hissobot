@@ -109,8 +109,8 @@ def owner_decide(db: Session, rid: int, approve: bool, comment: str | None = Non
             if h is None or Decimal(i.qty) > h.on_hand:
                 db.rollback()
                 raise DomainError("Нельзя вернуть больше, чем клиент получил")
-        products = lock_products(db, [i.transfer_item.product_id for i in r.items])
-        for i in r.items:
+        products = lock_products(db, [i.transfer_item.product_id for i in r.items if i.transfer_item.product_id])
+        for i in (i for i in r.items if i.transfer_item.product_id):  # товар не из каталога склад не меняет
             apply_movement(db, products[i.transfer_item.product_id], Decimal(i.qty), "return",
                            source_key=f"return_item:{i.id}", comment=f"Возврат №{r.id}", actor="owner")
         for cur, total in ledger.sum_by_currency((i.currency, Decimal(i.line_total)) for i in r.items).items():

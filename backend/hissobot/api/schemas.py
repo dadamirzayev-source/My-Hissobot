@@ -39,9 +39,12 @@ class ClientIn(BaseModel):
 
 
 class TransferItemIn(BaseModel):
-    product_id: int
+    product_id: int | None = None  # None — товар не из каталога, тогда нужны name и price
     qty: Decimal
     price: Decimal | None = None
+    name: str | None = None
+    unit: str | None = None
+    currency: str | None = None
 
 
 class TransferIn(BaseModel):

@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from hissobot.errors import DomainError, Forbidden, NotFound
 from hissobot.models import Client, Transfer, TransferItem
-from hissobot.money import fmt_money, fmt_qty, line_total, money, qty as to_qty
-from hissobot.services import ledger
+from hissobot.money import check_currency, fmt_money, fmt_qty, line_total, money, qty as to_qty
+from hissobot.services import ledger, prices
 from hissobot.services.common import add_history, clean_comment, now
 from hissobot.services.stock import apply_movement, lock_products, reserved_map
 
@@ -41,6 +41,7 @@ def _name(t, lang: str = "ru") -> str:
 def create_transfer(db: Session, client_id: int, items: list[dict], comment: str | None = None,
                     direction: str = "out") -> Transfer:
     """items: [{"product_id": 1, "qty": "2", "price": "10.50" (необязательно)}]
+    или товар не из каталога: {"name": "Ваза", "unit": "шт", "qty": "2", "price": "5", "currency": "USD"}.
     direction="in" — владелец покупает товар у клиента: склад не проверяется, товар придёт после подтверждения."""
     if direction not in ("out", "in"):
         raise DomainError("Неизвестный тип операции")
@@ -56,15 +57,28 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
     wanted: dict[int, Decimal] = {}
     parsed = []
     for it in items:
-        pid = int(it["product_id"])
-        q = to_qty(it["qty"])
+        q = to_qty(it.get("qty"))
         if q <= 0:
             raise DomainError("Количество должно быть больше нуля")
-        parsed.append((pid, q, it.get("price")))
-        wanted[pid] = wanted.get(pid, ZERO) + q
+        price = it.get("price")
+        price = money(price, "Цена") if price not in (None, "") else None
+        if price is not None and price < 0:
+            raise DomainError("Цена не может быть отрицательной")
+        if it.get("product_id") not in (None, ""):
+            pid = int(it["product_id"])
+            parsed.append((pid, q, price, None))
+            wanted[pid] = wanted.get(pid, ZERO) + q
+        else:  # товар не из каталога: название, единица, цена и валюта вписаны вручную
+            name = (it.get("name") or "").strip()
+            if not name:
+                raise DomainError("Выберите товар из каталога или напишите его название")
+            if price is None:
+                raise DomainError(f"«{name}»: укажите цену за единицу")
+            unit = (it.get("unit") or "шт").strip()[:20] or "шт"
+            parsed.append((None, q, price, (name[:200], unit, check_currency(it.get("currency") or "USD"))))
 
-    products = lock_products(db, wanted.keys())
-    reserved = reserved_map(db, wanted.keys()) if direction == "out" else {}
+    products = lock_products(db, wanted.keys()) if wanted else {}
+    reserved = reserved_map(db, wanted.keys()) if direction == "out" and wanted else {}
     for pid, q in wanted.items() if direction == "out" else ():
         p = products[pid]
         if not p.is_active:
@@ -75,15 +89,22 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
                 f"«{p.name}»: можно передать только {fmt_qty(available)} {p.unit} (на складе {fmt_qty(p.stock_qty)})"
             )
 
+    agreed = prices.client_prices(db, client_id, direction)
     t = Transfer(client_id=client_id, status="pending", direction=direction, owner_comment=comment, created_at=now())
-    for pid, q, price in parsed:
+    for pid, q, price, free in parsed:
+        if pid is None:
+            name, unit, cur = free
+            t.items.append(TransferItem(product_id=None, product_name=name, unit=unit, qty=q, unit_price=price,
+                                        currency=cur, line_total=line_total(q, price)))
+            continue
         p = products[pid]
-        unit_price = money(price, "Цена") if price not in (None, "") else Decimal(p.price)
-        if unit_price < 0:
-            raise DomainError("Цена не может быть отрицательной")
+        if price is None:
+            price = agreed.get(pid, prices.standard_price(p, direction))
+        else:
+            prices.remember(db, client_id, p, direction, price)  # договорная цена клиента
         t.items.append(TransferItem(
-            product_id=pid, product_name=p.name, unit=p.unit, qty=q, unit_price=unit_price,
-            currency=p.currency, line_total=line_total(q, unit_price),
+            product_id=pid, product_name=p.name, unit=p.unit, qty=q, unit_price=price,
+            currency=p.currency, line_total=line_total(q, price),
         ))
     db.add(t)
     db.flush()
@@ -122,8 +143,8 @@ def client_decide(db: Session, transfer_id: int, client_id: int, accept: bool, c
         return d
     if accept and t.direction == "in":
         # покупка у клиента: товар приходит на склад, долг клиента уменьшается (или владелец становится должен)
-        products = lock_products(db, [i.product_id for i in t.items])
-        for i in t.items:
+        products = lock_products(db, [i.product_id for i in t.items if i.product_id])
+        for i in (i for i in t.items if i.product_id):
             apply_movement(db, products[i.product_id], Decimal(i.qty), "purchase",
                            source_key=f"purchase_item:{i.id}", comment=f"Покупка №{t.id} у клиента", actor="client")
         for cur, total in ledger.sum_by_currency((i.currency, Decimal(i.line_total)) for i in t.items).items():
@@ -133,8 +154,8 @@ def client_decide(db: Session, transfer_id: int, client_id: int, accept: bool, c
         text_uz = f"Mijoz egasiga sotganini tasdiqladi (xarid №{t.id}): {totals_text(t.items, 'uz')}"
         kind = "transfer_confirmed"
     elif accept:
-        products = lock_products(db, [i.product_id for i in t.items])
-        for i in t.items:
+        products = lock_products(db, [i.product_id for i in t.items if i.product_id])
+        for i in (i for i in t.items if i.product_id):
             apply_movement(db, products[i.product_id], -Decimal(i.qty), "transfer",
                            source_key=f"transfer_item:{i.id}", comment=f"Передача №{t.id}", actor="client")
         for cur, total in ledger.sum_by_currency((i.currency, Decimal(i.line_total)) for i in t.items).items():

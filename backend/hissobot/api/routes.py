@@ -16,6 +16,7 @@ from hissobot.services import (
     ledger,
     payments,
     payouts,
+    prices,
     rates,
     reports,
     returns,
@@ -233,6 +234,13 @@ def create_payout(client_id: int, body: sc.PaymentIn, request: Request, bg: Back
     return js.payout(p, clients.get_client(db, client_id).name)
 
 
+@api.get("/clients/{client_id}/prices")
+def client_prices(client_id: int, direction: str = "out", db: Session = Depends(get_db)):
+    """Договорные цены клиента: {product_id: цена}. Для товаров без договорной цены — цена из каталога."""
+    clients.get_client(db, client_id)
+    return {str(pid): js.m(v) for pid, v in prices.client_prices(db, client_id, direction).items()}
+
+
 @api.get("/payouts")
 def payout_list(status: str | None = None, client_id: int | None = None, db: Session = Depends(get_db)):
     names = _names(db)
@@ -257,7 +265,7 @@ def _names(db: Session) -> dict[int, str]:
 
 @api.post("/transfers")
 def create_transfer(body: sc.TransferIn, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db)):
-    t = transfers.create_transfer(db, body.client_id, [i.model_dump() for i in body.items], body.comment,
+    t = transfers.create_transfer(db, body.client_id, [i.model_dump(exclude_none=True) for i in body.items], body.comment,
                                   body.direction)
     bg.add_task(notifier(request).transfer_created, t.id)
     return js.transfer(t, clients.get_client(db, t.client_id).name)

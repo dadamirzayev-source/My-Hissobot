@@ -304,3 +304,34 @@ def test_catalog_api_with_photo(api, setup):
     p = api.patch(f"/api/products/{s['cup']}", json={"price": "11.5", "cost_price": "6"}).json()
     assert (p["price"], p["cost_price"], p["stock"]) == ("11.50", "6.00", "100.000")
     assert api.post("/api/products", json={"name": "", "price": "1"}).status_code == 400
+
+
+def test_client_price_is_remembered_and_free_text_items(api, db, setup):
+    a, b, cup = setup["a"], setup["b"], setup["cup"]
+    # договорная цена 8$ вместо 10$ запоминается для клиента «a»
+    t1 = transfers.create_transfer(db, a, [{"product_id": cup, "qty": "1", "price": "8"}])
+    assert t1.items[0].unit_price == D("8.00")
+    assert api.get(f"/api/clients/{a}/prices").json() == {str(cup): "8.00"}
+    t2 = transfers.create_transfer(db, a, [{"product_id": cup, "qty": "1"}])  # цену не указали — договорная
+    assert t2.items[0].unit_price == D("8.00")
+    t3 = transfers.create_transfer(db, b, [{"product_id": cup, "qty": "1"}])  # у другого клиента — стандартная
+    assert t3.items[0].unit_price == D("10.00")
+    transfers.create_transfer(db, a, [{"product_id": cup, "qty": "1", "price": "10"}])  # вернули стандартную
+    assert api.get(f"/api/clients/{a}/prices").json() == {}
+
+    # товар не из каталога: склад не меняется, долг и «на руках» — как обычно
+    before = stock_of(db, cup)
+    r = api.post("/api/transfers", json={"client_id": a, "comment": "под заказ", "items": [
+        {"name": "Ваза синяя", "unit": "шт", "qty": "2", "price": "12.5", "currency": "USD"}]})
+    assert r.status_code == 200, r.text
+    item = r.json()["items"][0]
+    assert item["product_id"] is None and item["product"] == "Ваза синяя" and item["line_total"] == "25.00"
+    transfers.client_decide(db, r.json()["id"], a, True)
+    assert bal(db, a)["USD"] == D("25.00") and stock_of(db, cup) == before
+    h = [x for x in client_holdings(db, a) if x.product_name == "Ваза синяя"][0]
+    rr = returns.create_request(db, a, [{"transfer_item_id": h.transfer_item_id, "qty": "1"}])
+    returns.owner_decide(db, rr.id, True)
+    assert bal(db, a)["USD"] == D("12.50")
+
+    bad = api.post("/api/transfers", json={"client_id": a, "items": [{"name": "Без цены", "qty": "1"}]})
+    assert bad.status_code == 400 and "цену" in bad.json()["detail"]

@@ -19,6 +19,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -187,7 +188,8 @@ class TransferItem(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     transfer_id: Mapped[int] = mapped_column(ForeignKey("transfers.id"), index=True)
-    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    # None — товар не из каталога (название вписано вручную, склад не меняется)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"), index=True)
     product_name: Mapped[str] = mapped_column(String(200))  # снимок названия
     unit: Mapped[str] = mapped_column(String(20), default="шт")
     qty: Mapped[Decimal] = mapped_column(Qty)
@@ -254,6 +256,24 @@ class PaymentRequest(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     client: Mapped[Client] = relationship()
+
+
+class ClientPrice(Base):
+    """Договорная цена товара для конкретного клиента (отдельно для передачи и для покупки у клиента)."""
+
+    __tablename__ = "client_prices"
+    __table_args__ = (
+        UniqueConstraint("client_id", "product_id", "direction", name="client_price_uniq"),
+        CheckConstraint("direction IN ('out','in')", name="client_price_direction"),
+        CheckConstraint("price >= 0", name="client_price_nonneg"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    direction: Mapped[str] = mapped_column(String(3), default="out")
+    price: Mapped[Decimal] = mapped_column(Money)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Payout(Base):
