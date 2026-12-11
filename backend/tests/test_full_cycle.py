@@ -440,3 +440,45 @@ async def test_client_edits_own_requests_until_owner_decides(api, db, tg, setup,
     hist = [e.text for e in reports.history(db, a)]
     assert any("Клиент изменил заявку на оплату" in x for x in hist)
     assert any("Клиент изменил заявку на возврат" in x for x in hist)
+
+
+async def test_nothing_changes_after_confirmation(api, db, tg, setup, notifier):
+    """После подтверждения сделку нельзя ни изменить, ни отменить — старые кнопки в чате не работают."""
+    from hissobot.services import ledger, payments, payouts, returns, transfers
+
+    session, user = tg
+    from .conftest import CLIENT_TG, OWNER_TG
+
+    a, cup = setup["a"], setup["cup"]
+    client, owner = user(CLIENT_TG), user(OWNER_TG)
+    tr = api.post("/api/transfers", json={"client_id": a, "items": [{"product_id": cup, "qty": "5"}]}).json()
+    await client.press(f"t:ok:{tr['id']}")
+    item_id = tr["items"][0]["id"]
+    p = payments.create_request(db, a, "10", "USD")
+    payments.owner_decide(db, p.id, True)
+    rr = returns.create_request(db, a, [{"transfer_item_id": item_id, "qty": "1"}])
+    returns.owner_decide(db, rr.id, True)
+    po = api.post(f"/api/clients/{a}/payouts", json={"amount": "3", "currency": "USD"}).json()
+    await client.press(f"o:ok:{po['id']}")
+    db.expire_all()
+    bal = ledger.balance(db, a)["USD"]
+
+    # клиент жмёт старые кнопки
+    for data in (f"t:ok:{tr['id']}", f"t:no:{tr['id']}", f"cp:{p.id}", f"cr:{rr.id}", f"ep:{p.id}", f"er:{rr.id}",
+                 f"o:ok:{po['id']}", f"te:{tr['id']}"):
+        await client.press(data)
+    await client.say("1")
+    # владелец жмёт старые кнопки и пробует через приложение
+    for data in (f"p:no:{p.id}", f"r:no:{rr.id}", f"ot:no:{tr['id']}"):
+        await owner.press(data)
+    assert api.post(f"/api/transfers/{tr['id']}/cancel", json={}).status_code == 400
+    assert api.patch(f"/api/transfers/{tr['id']}", json={"items": [{"item_id": item_id, "qty": "1"}]}).status_code == 400
+    assert api.post(f"/api/payouts/{po['id']}/cancel", json={}).status_code == 400
+    assert api.post(f"/api/payments/{p.id}/decision", json={"approve": False}).json()["changed"] is False
+
+    db.expire_all()
+    assert transfers.get_transfer(db, tr["id"]).status == "confirmed"
+    assert payments.get(db, p.id).status == "approved" and payments.get(db, p.id).amount == D("10")
+    assert returns.get(db, rr.id).status == "approved" and returns.get(db, rr.id).items[0].qty == D("1")
+    assert payouts.get(db, po["id"]).status == "confirmed"
+    assert ledger.balance(db, a)["USD"] == bal
