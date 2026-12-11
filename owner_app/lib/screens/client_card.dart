@@ -27,7 +27,7 @@ class _ClientCardState extends State<ClientCard> {
 
   Future<dynamic> _load() async {
     final d = await Api.i.get('/api/clients/${widget.id}');
-    _client = d['client'];
+    if (mounted) setState(() => _client = d['client']);  // имя клиента в заголовке
     return d;
   }
 
@@ -169,7 +169,6 @@ class _ClientCardState extends State<ClientCard> {
           final c = d['client'] as Map;
           final bal = d['balance'] as Map;
           final pend = d['pending'] as Map;
-          final holdings = d['holdings'] as List;
           final history = d['history'] as List;
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
             Section('Баланс', icon: Icons.account_balance_wallet_outlined, [
@@ -244,17 +243,6 @@ class _ClientCardState extends State<ClientCard> {
             for (final t in pend['transfers']) DealCard(t, onChanged: _refresh, showClient: false),
             for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),
             for (final r in pend['returns']) RequestCard({...r, 'type': 'return'}, onChanged: _refresh, showClient: false),
-            Section('Товары на руках', icon: Icons.inventory_2_outlined, iconColor: AppColors.purple, [
-              if (holdings.isEmpty) const ListTile(dense: true, title: Text('Нет')),
-              for (final h in holdings)
-                ListTile(
-                  dense: true,
-                  title: Text(h['product']),
-                  subtitle: Text('по ${money(h['unit_price'], h['currency'])} · передача №${h['transfer_id']}'
-                      '${h['pending_return'] != '0.000' ? ' · в заявке на возврат ${qty(h['pending_return'])}' : ''}'),
-                  trailing: Text('${qty(h['on_hand'])} ${h['unit']}', style: const TextStyle(fontSize: 16)),
-                ),
-            ]),
             Section('История', icon: Icons.history, iconColor: AppColors.green, [
               if (history.isEmpty) const ListTile(dense: true, title: Text('Пока пусто')),
               for (final e in history)
