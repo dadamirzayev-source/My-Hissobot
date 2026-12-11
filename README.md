@@ -123,5 +123,6 @@ python -m pytest -q
 | POST | /api/clients/{id}/payouts | владелец отдал деньги клиенту (клиент подтверждает в боте) |
 | GET | /api/payouts, POST /api/payouts/{id}/cancel | список выдач денег, отмена до подтверждения |
 | POST | /api/transfers/{id}/cancel | отменить, пока клиент не подтвердил |
+| POST | /api/transfers/{id}/correct, /api/payments/{id}/correct, /api/payouts/{id}/correct | исправить уже подтверждённое (нужен пароль владельца); разница проводится отдельными строками, клиент получает сообщение |
 | GET | /api/requests | заявки на оплату и возврат |
 | POST | /api/payments/{id}/decision, /api/returns/{id}/decision | подтвердить или отклонить с комментарием |

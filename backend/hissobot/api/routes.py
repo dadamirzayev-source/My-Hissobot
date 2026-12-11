@@ -15,6 +15,7 @@ from hissobot.services import (
     auth,
     catalog,
     clients,
+    corrections,
     ledger,
     payments,
     payouts,
@@ -276,6 +277,53 @@ def cancel_payout(payout_id: int, body: sc.CommentIn, request: Request, bg: Back
         bg.add_task(notifier(request).payout_cancelled, payout_id)
     p = payouts.get(db, payout_id)
     return {"changed": d.changed, "payout": js.payout(p, _names(db).get(p.client_id))}
+
+
+# ---------- исправление подтверждённого (только с паролем) ----------
+
+def _money_body(body: sc.CorrectIn):
+    if body.amount is None or not body.currency:
+        raise DomainError("Укажите сумму и валюту")
+    return body.amount, body.currency
+
+
+@api.get("/payments/{payment_id}")
+def payment_detail(payment_id: int, db: Session = Depends(get_db)):
+    return js.payment(payments.get(db, payment_id))
+
+
+@api.get("/payouts/{payout_id}")
+def payout_detail(payout_id: int, db: Session = Depends(get_db)):
+    p = payouts.get(db, payout_id)
+    return js.payout(p, _names(db).get(p.client_id))
+
+
+@api.post("/payments/{payment_id}/correct")
+def correct_payment(payment_id: int, body: sc.CorrectIn, request: Request, bg: BackgroundTasks,
+                    db: Session = Depends(get_db), owner: Owner = Depends(current_owner)):
+    a, cur = _money_body(body)
+    p = corrections.correct_payment(db, owner, payment_id, body.password, a, cur, body.comment)
+    bg.add_task(notifier(request).corrected, f"payment:{payment_id}")
+    return js.payment(p)
+
+
+@api.post("/payouts/{payout_id}/correct")
+def correct_payout(payout_id: int, body: sc.CorrectIn, request: Request, bg: BackgroundTasks,
+                   db: Session = Depends(get_db), owner: Owner = Depends(current_owner)):
+    a, cur = _money_body(body)
+    p = corrections.correct_payout(db, owner, payout_id, body.password, a, cur, body.comment)
+    bg.add_task(notifier(request).corrected, f"payout:{payout_id}")
+    return js.payout(p, _names(db).get(p.client_id))
+
+
+@api.post("/transfers/{transfer_id}/correct")
+def correct_transfer(transfer_id: int, body: sc.CorrectIn, request: Request, bg: BackgroundTasks,
+                     db: Session = Depends(get_db), owner: Owner = Depends(current_owner)):
+    corrections.correct_transfer(db, owner, transfer_id, body.password,
+                                 [i.model_dump(exclude_none=True) for i in body.items or []], body.comment)
+    bg.add_task(notifier(request).corrected, f"transfer:{transfer_id}")
+    t = transfers.get_transfer(db, transfer_id)
+    return js.transfer(t, _names(db).get(t.client_id))
 
 
 # ---------- передачи ----------

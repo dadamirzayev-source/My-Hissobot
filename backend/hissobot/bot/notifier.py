@@ -198,6 +198,26 @@ class TelegramNotifier(Notifier):
         await self._owners("✏️ <b>Клиент изменил заявку</b>\n\n" + text,
                            kb([("✅ Принять", f"r:ok:{return_id}"), ("❌ Отклонить", f"r:no:{return_id}")]))
 
+    async def corrected(self, ref: str) -> None:
+        ref_type, rid = ref.split(":")
+
+        def build(db):
+            from sqlalchemy import select
+            from hissobot.models import HistoryEvent
+            e = db.scalars(select(HistoryEvent).where(HistoryEvent.ref_type == ref_type, HistoryEvent.ref_id == int(rid),
+                                                      HistoryEvent.kind.like("%_corrected"))
+                           .order_by(HistoryEvent.id.desc())).first()
+            if e is None:
+                return None, ""
+            c = db.get(Client, e.client_id)
+            lang = _lang(c)
+            text = e.text_uz if lang == "uz" and e.text_uz else e.text
+            return c.telegram_id, (f"✏️ {tx.e(text)}{tx.comment_line(tr(lang, 'label_owner_comment'), e.comment)}\n\n"
+                                   f"{tr(lang, 'your_balance')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}")
+
+        chat, text = await in_db(build)
+        await self._send(chat, text)
+
     async def transfer_edited(self, transfer_id: int) -> None:
         def build(db):
             t = transfers.get_transfer(db, transfer_id)

@@ -73,6 +73,22 @@ class DecisionIn(BaseModel):
     comment: str | None = None
 
 
+class FixItemIn(BaseModel):
+    item_id: int
+    qty: Decimal | None = None
+    price: Decimal | None = None
+    currency: str | None = None
+
+
+class CorrectIn(BaseModel):
+    """Исправление подтверждённой записи: нужен пароль владельца."""
+    password: str
+    amount: Decimal | None = None
+    currency: str | None = None
+    items: list[FixItemIn] | None = None
+    comment: str | None = None
+
+
 class PaymentIn(BaseModel):
     amount: Decimal
     currency: str

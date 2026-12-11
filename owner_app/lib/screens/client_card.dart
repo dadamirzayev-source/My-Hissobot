@@ -8,6 +8,7 @@ import '../dec.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'clients.dart';
+import 'correct.dart';
 import 'deals.dart';
 import 'requests.dart';
 import 'transfer.dart';
@@ -266,6 +267,15 @@ class _ClientCardState extends State<ClientCard> {
                     dateTime(e['created_at']),
                     if ((e['comment'] ?? '').toString().isNotEmpty) '💬 ${e['comment']}',
                   ].join('\n')),
+                  trailing: fixableKinds.contains(e['kind'])
+                      ? IconButton(
+                          tooltip: 'Исправить',
+                          icon: const Icon(Icons.edit_outlined, color: AppColors.muted, size: 20),
+                          onPressed: () async {
+                            if (await correctRecord(context, e['ref_type'], e['ref_id'])) _refresh();
+                          },
+                        )
+                      : null,
                 ),
             ]),
           ]);
