@@ -4,6 +4,7 @@ import '../api.dart';
 import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
+import 'deals.dart';
 
 /// Подтверждение или отклонение заявки на оплату/возврат с комментарием.
 Future<bool> decideRequest(BuildContext context, Map req, bool approve) async {
@@ -90,7 +91,9 @@ class RequestsTab extends StatefulWidget {
   State<RequestsTab> createState() => _RequestsTabState();
 }
 
-Widget _row(IconData icon, Color color, String title, String? value) => Container(
+Widget _row(IconData icon, Color color, String title, String? value, {VoidCallback? onTap}) => InkWell(
+      onTap: onTap,
+      child: Container(
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.divider))),
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -99,7 +102,9 @@ Widget _row(IconData icon, Color color, String title, String? value) => Containe
         const SizedBox(width: 14),
         Expanded(child: Text(title, style: const TextStyle(fontSize: 16, color: AppColors.text))),
         if (value != null) Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.text)),
+        if (onTap != null) const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
       ]),
+    ),
     );
 
 class _RequestsTabState extends State<RequestsTab> {
@@ -115,6 +120,16 @@ class _RequestsTabState extends State<RequestsTab> {
     await _f;
   }
 
+  /// Итог в долларах по курсу; если курса нет — обе валюты.
+  String _inUsd(Object? usd, Map both) => usd != null
+      ? money(usd, 'USD')
+      : ['USD', 'UZS'].where((k) => both[k] != '0.00').map((k) => money(both[k], k)).join(' + ').ifEmpty(r'$0,00');
+
+  Future<void> _open(Widget screen) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Loader(
@@ -125,21 +140,26 @@ class _RequestsTabState extends State<RequestsTab> {
         final reqs = data['requests'] as List;
         return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
           Section('Итоги', icon: Icons.bar_chart_rounded, [
-            _row(Icons.people_alt_rounded, AppColors.accentLight, 'Долг клиентов, USD', money(dash['debt']['USD'], 'USD')),
-            _row(Icons.savings_rounded, AppColors.purple, 'Долг клиентов, UZS', money(dash['debt']['UZS'], 'UZS')),
-            for (final cur in ['USD', 'UZS'])
-              if (dash['prepaid'][cur] != '0.00')
-                _row(Icons.account_balance_wallet_rounded, AppColors.orange, 'Вы должны клиентам, $cur', money(dash['prepaid'][cur], cur)),
-            if ((dash['pending_transfers'] ?? 0) + (dash['pending_payouts'] ?? 0) > 0)
-              _row(Icons.local_shipping_rounded, AppColors.orange, 'Ждут подтверждения клиента',
-                  '${(dash['pending_transfers'] ?? 0) + (dash['pending_payouts'] ?? 0)}'),
+            _row(Icons.people_alt_rounded, AppColors.accentLight, 'Долг клиентов',
+                _inUsd(dash['debt_in_usd'], dash['debt']), onTap: () => _open(const DebtScreen())),
+            if (dash['prepaid']['USD'] != '0.00' || dash['prepaid']['UZS'] != '0.00')
+              _row(Icons.account_balance_wallet_rounded, AppColors.purple, 'Вы должны клиентам',
+                  _inUsd(dash['prepaid_in_usd'], dash['prepaid']), onTap: () => _open(const DebtScreen(owes: true))),
+            _row(Icons.hourglass_top_rounded, AppColors.orange,
+                'Ждут подтверждения\nвас: ${dash['wait_owner'] ?? 0} · клиента: ${dash['wait_client'] ?? 0}', null,
+                onTap: () => _open(const WaitingScreen())),
             if (dash['rate'] != null)
               _row(Icons.sync_rounded, AppColors.green, 'Курс ЦБ: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}', null),
           ]),
           if (reqs.isEmpty) const EmptyState('Новых заявок на оплату\nи возврат нет'),
-          for (final r in reqs) RequestCard(r, onChanged: _refresh),
+          for (final r in reqs)
+            r['type'] == 'transfer' ? DealCard(r, onChanged: _refresh) : RequestCard(r, onChanged: _refresh),
         ]);
       },
     );
   }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }

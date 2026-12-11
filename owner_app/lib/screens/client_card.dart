@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'clients.dart';
+import 'deals.dart';
 import 'requests.dart';
 import 'transfer.dart';
 
@@ -219,8 +220,8 @@ class _ClientCardState extends State<ClientCard> {
                 ]),
               ),
             ]),
-            if ((pend['transfers'] as List).isNotEmpty || ((pend['payouts'] ?? []) as List).isNotEmpty)
-              Section('Ждут подтверждения клиента', icon: Icons.hourglass_top, iconColor: AppColors.orange, [
+            if (((pend['payouts'] ?? []) as List).isNotEmpty)
+              Section('Отдал деньги — ждут подтверждения клиента', icon: Icons.hourglass_top, iconColor: AppColors.orange, [
                 for (final p in (pend['payouts'] ?? []) as List)
                   ListTile(
                     title: Text('Отдал деньги №${p['id']}'),
@@ -236,22 +237,8 @@ class _ClientCardState extends State<ClientCard> {
                       },
                     ),
                   ),
-                for (final t in pend['transfers'])
-                  ListTile(
-                    title: Text('${t['direction'] == 'in' ? 'Покупка' : 'Передача'} №${t['id']}'),
-                    subtitle: Text((t['items'] as List).map((i) => '${i['product']} × ${qty(i['qty'])}').join(', ')),
-                    trailing: TextButton(
-                      child: const Text('Отменить'),
-                      onPressed: () async {
-                        final cm = await askComment(context, 'Отменить №${t['id']}?', 'Отменить');
-                        if (cm == null || !context.mounted) return;
-                        if (await guard(context, () => Api.i.post('/api/transfers/${t['id']}/cancel', {'comment': cm.comment})) != null) {
-                          _refresh();
-                        }
-                      },
-                    ),
-                  ),
               ]),
+            for (final t in pend['transfers']) DealCard(t, onChanged: _refresh, showClient: false),
             for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),
             for (final r in pend['returns']) RequestCard({...r, 'type': 'return'}, onChanged: _refresh, showClient: false),
             Section('Товары на руках', icon: Icons.inventory_2_outlined, iconColor: AppColors.purple, [

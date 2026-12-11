@@ -43,6 +43,16 @@ class Dec implements Comparable<Dec> {
     return Dec._(neg ? -q : q, s);
   }
 
+  /// Деление с округлением до s знаков («половина вверх»). Для пересчёта по курсу.
+  Dec div(Dec o, int s) {
+    if (o.isZero) return zero;
+    // (this / o) * 10^s = units*10^(o.scale + s) / (o.units*10^scale)
+    final num = units * BigInt.from(10).pow(o.scale + s + 1);
+    final den = o.units * BigInt.from(10).pow(scale);
+    final q = Dec._(num ~/ den, s + 1); // один лишний знак для округления
+    return q.round(s);
+  }
+
   bool get isNegative => units.isNegative;
   bool get isZero => units == BigInt.zero;
   bool get isPositive => units > BigInt.zero;

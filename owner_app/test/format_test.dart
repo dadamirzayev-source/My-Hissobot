@@ -3,6 +3,12 @@ import 'package:owner_app/dec.dart';
 import 'package:owner_app/format.dart';
 
 void main() {
+  test('деление по курсу', () {
+    expect(Dec.parse('1214771').div(Dec.parse('12147.71'), 2).toApi(), '100.00');
+    expect(Dec.parse('100').div(Dec.parse('3'), 2).toApi(), '33.33');
+    expect(Dec.parse('200').div(Dec.parse('3'), 2).toApi(), '66.67');
+  });
+
   test('деньги без float', () {
     expect((Dec.parse('0.1') * Dec.parse('3')).round(2).toApi(), '0.30');
     expect((Dec.parse('2,5') * Dec.parse('10.005')).round(2).toApi(), '25.01');
