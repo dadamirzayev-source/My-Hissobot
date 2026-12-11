@@ -54,6 +54,16 @@ class TransferIn(BaseModel):
     direction: str = "out"  # out — отдал клиенту, in — купил у клиента
 
 
+class ItemEditIn(BaseModel):
+    item_id: int
+    qty: Decimal | None = None
+    price: Decimal | None = None
+
+
+class TransferEditIn(BaseModel):
+    items: list[ItemEditIn] = Field(min_length=1)
+
+
 class CommentIn(BaseModel):
     comment: str | None = None
 

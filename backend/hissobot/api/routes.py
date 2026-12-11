@@ -1,5 +1,7 @@
 """HTTP API для приложения владельца. Все маршруты, кроме входа, требуют токен владельца."""
 
+from decimal import Decimal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -94,8 +96,19 @@ def dashboard(db: Session = Depends(get_db)):
                 prepaid[cur] += -v
     rate = rates.latest(db)
     count = lambda model: db.scalar(select(func.count()).select_from(model).where(model.status == "pending"))  # noqa: E731
+    pend_tr = transfers.list_transfers(db, status="pending", limit=1000)
+    wait_owner = count(PaymentRequest) + count(ReturnRequest) + sum(1 for t in pend_tr if t.awaiting == "owner")
+    wait_client = count(Payout) + sum(1 for t in pend_tr if t.awaiting == "client")
+
+    def in_usd(m: dict):
+        if rate is None or not rate.usd_uzs:
+            return None
+        return js.m(Decimal(m["USD"]) + (Decimal(m["UZS"]) / Decimal(rate.usd_uzs)).quantize(Decimal("0.01")))
+
     return {
         "debt": js.money_map(debt), "prepaid": js.money_map(prepaid),
+        "debt_in_usd": in_usd(debt), "prepaid_in_usd": in_usd(prepaid),
+        "wait_owner": wait_owner, "wait_client": wait_client,
         "pending_payments": count(PaymentRequest), "pending_returns": count(ReturnRequest),
         "pending_transfers": count(Transfer), "pending_payouts": count(Payout),
         "rate": {"usd_uzs": js.m(rate.usd_uzs), "date": rate.on_date.isoformat()} if rate else None,
@@ -291,6 +304,28 @@ def transfer_detail(transfer_id: int, db: Session = Depends(get_db)):
     return js.transfer(t, _names(db).get(t.client_id))
 
 
+@api.patch("/transfers/{transfer_id}")
+def edit_transfer(transfer_id: int, body: sc.TransferEditIn, request: Request, bg: BackgroundTasks,
+                  db: Session = Depends(get_db)):
+    """Владелец меняет количество/цену до подтверждения — сделку снова подтверждает клиент."""
+    transfers.edit_items(db, transfer_id, [i.model_dump(exclude_none=True) for i in body.items], "owner")
+    bg.add_task(notifier(request).transfer_edited, transfer_id)
+    t = transfers.get_transfer(db, transfer_id)
+    return js.transfer(t, _names(db).get(t.client_id))
+
+
+@api.post("/transfers/{transfer_id}/decision")
+def decide_transfer(transfer_id: int, body: sc.DecisionIn, request: Request, bg: BackgroundTasks,
+                    db: Session = Depends(get_db)):
+    """Владелец подтверждает или отклоняет сделку, которую изменил клиент."""
+    d = transfers.owner_decide(db, transfer_id, body.approve, body.comment)
+    if d.changed:
+        bg.add_task(notifier(request).transfer_owner_decided, transfer_id)
+    t = transfers.get_transfer(db, transfer_id)
+    return {"changed": d.changed, "transfer": js.transfer(t, _names(db).get(t.client_id)),
+            "message": None if d.changed else "Сделка уже обработана"}
+
+
 @api.post("/transfers/{transfer_id}/cancel")
 def cancel_transfer(transfer_id: int, body: sc.CommentIn, request: Request, bg: BackgroundTasks,
                     db: Session = Depends(get_db)):
@@ -308,6 +343,9 @@ def request_list(status: str | None = "pending", client_id: int | None = None, d
     names = _names(db)
     items = [js.payment(p, names.get(p.client_id)) for p in payments.list_requests(db, status, client_id)]
     items += [js.return_request(r, names.get(r.client_id)) for r in returns.list_requests(db, status, client_id)]
+    if status in (None, "pending"):  # сделки, которые изменил клиент, — ждут подтверждения владельца
+        items += [{**js.transfer(t, names.get(t.client_id)), "type": "transfer"}
+                  for t in transfers.list_transfers(db, client_id, "pending") if t.awaiting == "owner"]
     items.sort(key=lambda x: x["created_at"] or "", reverse=True)
     return items
 

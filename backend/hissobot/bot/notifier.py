@@ -43,7 +43,19 @@ def transfer_for_client(db, t, lang: str = "ru") -> str:
 
 def transfer_buttons(t, lang: str = "ru"):
     yes, no = ("btn_gave", "btn_not_gave") if t.direction == "in" else ("btn_received", "btn_refuse")
-    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, no), f"t:no:{t.id}")])
+    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, no), f"t:no:{t.id}")], [(tr(lang, "btn_edit"), f"te:{t.id}")])
+
+
+def transfer_for_owner(db, t) -> str:
+    """Сделка, которую клиент изменил и которую теперь подтверждает владелец."""
+    c = db.get(Client, t.client_id)
+    what = "Покупка" if t.direction == "in" else "Передача"
+    return (f"✏️ <b>Клиент {tx.e(c.name)} изменил: {what.lower()} №{t.id}</b>\n\n{tx.items_block(t.items)}\n\n"
+            f"Итого: <b>{totals_text(t.items)}</b>\n\nПодтвердите новую версию или отклоните сделку.")
+
+
+def owner_transfer_buttons(t):
+    return kb([("✅ Подтвердить", f"ot:ok:{t.id}"), ("❌ Отклонить", f"ot:no:{t.id}")])
 
 
 def payout_for_client(p, lang: str = "ru") -> str:
@@ -171,6 +183,39 @@ class TelegramNotifier(Notifier):
             return c.telegram_id, (f"{tr(lang, key, id=r.id, what=tx.e(returns.describe(r)))}"
                                    f"{tx.comment_line(tr(lang, 'label_owner_comment'), r.owner_comment)}\n\n"
                                    f"{tr(lang, 'your_balance')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}")
+
+        chat, text = await in_db(build)
+        await self._send(chat, text)
+
+    async def transfer_edited(self, transfer_id: int) -> None:
+        def build(db):
+            t = transfers.get_transfer(db, transfer_id)
+            c = db.get(Client, t.client_id)
+            if t.awaiting == "owner":
+                return None, transfer_for_owner(db, t), owner_transfer_buttons(t)
+            lang = _lang(c)
+            return c.telegram_id, tr(lang, "owner_edited", text=transfer_for_client(db, t, lang)), transfer_buttons(t, lang)
+
+        chat, text, markup = await in_db(build)
+        if chat is None:
+            await self._owners(text, markup)
+        else:
+            await self._send(chat, text, markup)
+
+    async def transfer_owner_decided(self, transfer_id: int) -> None:
+        def build(db):
+            t = transfers.get_transfer(db, transfer_id)
+            c = db.get(Client, t.client_id)
+            lang = _lang(c)
+            name = ("Покупка" if t.direction == "in" else "Передача") if lang == "ru" else (
+                "Xarid" if t.direction == "in" else "Tovar berish")
+            name = f"{name} №{t.id}"
+            if t.status == "confirmed":
+                text = tr(lang, "owner_confirmed_edit", name=name, total=totals_text(t.items, lang))
+            else:
+                text = tr(lang, "owner_rejected_edit", name=name)
+            return c.telegram_id, (f"{text}\n\n{tr(lang, 'your_balance')}\n"
+                                   f"{tx.balance_block(ledger.balance(db, c.id), lang)}")
 
         chat, text = await in_db(build)
         await self._send(chat, text)

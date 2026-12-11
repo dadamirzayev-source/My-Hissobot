@@ -167,6 +167,8 @@ class Transfer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
     direction: Mapped[str] = mapped_column(String(3), default="out", server_default="out")
+    # кто должен подтвердить: client — клиент (по умолчанию), owner — владелец (если клиент изменил сделку)
+    awaiting: Mapped[str] = mapped_column(String(6), default="client", server_default="client")
     status: Mapped[str] = mapped_column(String(10), default="pending")
     owner_comment: Mapped[str | None] = mapped_column(Text)
     client_comment: Mapped[str | None] = mapped_column(Text)

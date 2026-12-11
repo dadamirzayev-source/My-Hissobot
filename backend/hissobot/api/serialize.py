@@ -74,6 +74,7 @@ def client(c: Client, balance: dict | None = None) -> dict:
 def transfer(t: Transfer, client_name: str | None = None) -> dict:
     return {
         "id": t.id, "client_id": t.client_id, "client": client_name, "status": t.status, "direction": t.direction,
+        "awaiting": t.awaiting,
         "owner_comment": t.owner_comment, "client_comment": t.client_comment,
         "created_at": dt(t.created_at), "decided_at": dt(t.decided_at),
         "items": [{"id": i.id, "product_id": i.product_id, "product": i.product_name, "unit": i.unit,

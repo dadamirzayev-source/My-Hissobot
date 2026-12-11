@@ -170,6 +170,24 @@ T: dict[str, dict[str, str]] = {
     # баланс глазами владельца
     "debt_o": {"ru": "клиент должен", "uz": "mijoz qarzdor"},
     "owes_o": {"ru": "вы должны клиенту", "uz": "siz mijozga qarzdorsiz"},
+    # изменение сделки клиентом до подтверждения
+    "btn_edit": {"ru": "✏️ Изменить", "uz": "✏️ O‘zgartirish"},
+    "edit_which": {"ru": "Какую строку изменить?", "uz": "Qaysi qatorni o‘zgartirasiz?"},
+    "edit_qty": {"ru": "«{name}»: сейчас {qty} шт. Напишите новое количество (или «-», чтобы не менять).",
+                 "uz": "«{name}»: hozir {qty} dona. Yangi miqdorni yozing (o‘zgartirmaslik uchun «-»)."},
+    "edit_price": {"ru": "Цена сейчас {price} за шт. Напишите новую цену (или «-», чтобы не менять).",
+                   "uz": "Narx hozir {price} (1 dona). Yangi narxni yozing (o‘zgartirmaslik uchun «-»)."},
+    "edit_sent": {"ru": "✅ Изменения отправлены владельцу. Сделку теперь подтверждает он.",
+                  "uz": "✅ O‘zgarishlar egasiga yuborildi. Endi bitimni u tasdiqlaydi."},
+    "edit_closed": {"ru": "Сделка уже подтверждена или закрыта — изменить нельзя.",
+                    "uz": "Bitim allaqachon tasdiqlangan yoki yopilgan — o‘zgartirib bo‘lmaydi."},
+    "owner_edited": {"ru": "✏️ <b>Владелец изменил сделку</b>\n\n{text}", "uz": "✏️ <b>Egasi bitimni o‘zgartirdi</b>\n\n{text}"},
+    "owner_confirmed_edit": {"ru": "✅ Владелец подтвердил вашу правку: {name} на {total}",
+                             "uz": "✅ Egasi tuzatishingizni tasdiqladi: {name}, {total}"},
+    "owner_rejected_edit": {"ru": "❌ Владелец отклонил вашу правку, сделка закрыта: {name}",
+                            "uz": "❌ Egasi tuzatishingizni rad etdi, bitim yopildi: {name}"},
+    "wait_owner": {"ru": "⏳ Ждёт подтверждения владельца (вы изменили сделку)",
+                   "uz": "⏳ Egasi tasdig‘ini kutmoqda (siz bitimni o‘zgartirdingiz)"},
 }
 
 LANGS = ("ru", "uz")

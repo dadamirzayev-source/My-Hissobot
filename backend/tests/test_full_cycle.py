@@ -10,6 +10,8 @@ import itertools
 from datetime import datetime
 from decimal import Decimal
 
+D = Decimal
+
 import pytest
 from aiogram import Bot, Dispatcher
 from aiogram.client.session.base import BaseSession
@@ -319,3 +321,49 @@ async def test_old_client_without_language_is_asked_on_start(db, tg, setup):
     await user(CLIENT_TG).press("lang:uz")
     await user(CLIENT_TG).say("/start")
     assert "Tilni" not in session.texts(CLIENT_TG)[-1]
+
+
+async def test_edit_deal_before_confirmation(api, db, tg, setup, notifier):
+    """До подтверждения сделку можно изменить; подтверждает другая сторона; после — менять нельзя."""
+    from hissobot.services import ledger, transfers
+
+    session, user = tg
+    from .conftest import CLIENT_TG
+
+    a, cup = setup["a"], setup["cup"]
+    tr = api.post("/api/transfers", json={"client_id": a, "items": [{"product_id": cup, "qty": "5"}]}).json()
+    item_id = tr["items"][0]["id"]
+    # владелец меняет количество и цену — снова ждёт клиента
+    r = api.patch(f"/api/transfers/{tr['id']}", json={"items": [{"item_id": item_id, "qty": "4", "price": "9"}]})
+    assert r.status_code == 200 and r.json()["awaiting"] == "client" and r.json()["items"][0]["line_total"] == "36.00"
+    assert ("transfer_edited", tr["id"]) in notifier.events
+
+    # клиент в боте меняет количество на 3, цену не трогает
+    client = user(CLIENT_TG)
+    await client.press(f"te:{tr['id']}")
+    assert "сейчас 4 шт" in session.texts(CLIENT_TG)[-1]
+    await client.say("3")
+    await client.say("-")
+    assert "отправлены владельцу" in session.texts(CLIENT_TG)[-1]
+    db.expire_all()
+    t = transfers.get_transfer(db, tr["id"])
+    assert t.awaiting == "owner" and t.items[0].qty == D("3") and t.items[0].unit_price == D("9")
+    assert ledger.balance(db, a)["USD"] == D("0.00")  # до подтверждения баланс не меняется
+
+    # клиент больше не может подтвердить сам — ждём владельца
+    await client.press(f"t:ok:{tr['id']}")
+    db.expire_all()
+    assert transfers.get_transfer(db, tr["id"]).status == "pending"
+
+    # владелец подтверждает в боте
+    await user(OWNER_TG).press(f"ot:ok:{tr['id']}")
+    db.expire_all()
+    assert transfers.get_transfer(db, tr["id"]).status == "confirmed"
+    assert ledger.balance(db, a)["USD"] == D("27.00")
+    assert ("transfer_owner_decided", tr["id"]) in notifier.events
+
+    # после подтверждения изменить нельзя
+    r = api.patch(f"/api/transfers/{tr['id']}", json={"items": [{"item_id": item_id, "qty": "1"}]})
+    assert r.status_code == 400
+    hist = [e.text for e in reports.history(db, a)]
+    assert any("Клиент изменил" in x for x in hist) and any("Владелец изменил" in x for x in hist)
