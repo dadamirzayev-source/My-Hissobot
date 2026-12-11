@@ -269,6 +269,15 @@ def payout_list(status: str | None = None, client_id: int | None = None, db: Ses
     return [js.payout(p, names.get(p.client_id)) for p in payouts.list_payouts(db, client_id, status)]
 
 
+@api.patch("/payouts/{payout_id}")
+def edit_payout(payout_id: int, body: sc.PaymentIn, request: Request, bg: BackgroundTasks,
+                db: Session = Depends(get_db)):
+    """Владелец меняет сумму или валюту, пока клиент не подтвердил."""
+    p = payouts.edit(db, payout_id, body.amount, body.currency, body.comment)
+    bg.add_task(notifier(request).payout_edited, payout_id)
+    return js.payout(p, _names(db).get(p.client_id))
+
+
 @api.post("/payouts/{payout_id}/cancel")
 def cancel_payout(payout_id: int, body: sc.CommentIn, request: Request, bg: BackgroundTasks,
                   db: Session = Depends(get_db)):

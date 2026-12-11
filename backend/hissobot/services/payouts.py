@@ -79,6 +79,29 @@ def client_decide(db: Session, payout_id: int, client_id: int, accept: bool, com
     return Decision(p, True)
 
 
+def edit(db: Session, payout_id: int, amount, currency: str, comment: str | None = None) -> Payout:
+    """Владелец меняет сумму/валюту, пока клиент не подтвердил."""
+    a = money(amount, "Сумма")
+    if a <= 0:
+        raise DomainError("Сумма должна быть больше нуля")
+    cur = check_currency(currency)
+    p = _lock(db, payout_id)
+    if p.status != "pending":
+        db.rollback()
+        raise DomainError("Клиент уже ответил — так изменить нельзя. Подтверждённое исправляется через ✏️ в истории")
+    if a == Decimal(p.amount) and cur == p.currency:
+        db.rollback()
+        raise DomainError("Ничего не изменилось")
+    old = fmt_money(p.amount, p.currency)
+    p.amount, p.currency = a, cur
+    add_history(db, p.client_id, "payout_edited", "owner",
+                f"Владелец изменил «отдал деньги» №{p.id}: {old} → {fmt_money(a, cur)} — ждёт подтверждения клиента",
+                clean_comment(comment), "payout", p.id,
+                text_uz=f"Egasi pul berish №{p.id} ni o‘zgartirdi: {fmt_money(a, cur, 'uz')} — mijoz tasdig‘ini kutmoqda")
+    db.commit()
+    return p
+
+
 def cancel(db: Session, payout_id: int, comment: str | None = None) -> Decision:
     comment = clean_comment(comment)
     p = _lock(db, payout_id)

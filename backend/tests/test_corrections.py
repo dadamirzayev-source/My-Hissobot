@@ -64,3 +64,16 @@ def test_cannot_fix_pending(api, db, setup):
     p = payouts.create(db, a, "10", "USD")
     r = api.post(f"/api/payouts/{p.id}/correct", json={"password": "secret", "amount": "5", "currency": "USD"})
     assert r.status_code == 400
+
+
+def test_owner_edits_pending_payout(api, db, setup, notifier):
+    a = setup["a"]
+    p = api.post(f"/api/clients/{a}/payouts", json={"amount": "300", "currency": "USD"}).json()
+    r = api.patch(f"/api/payouts/{p['id']}", json={"amount": "3500000", "currency": "UZS"})
+    assert r.status_code == 200, r.text
+    assert r.json()["currency"] == "UZS" and r.json()["status"] == "pending"
+    assert ("payout_edited", p["id"]) in notifier.events
+    payouts.client_decide(db, p["id"], a, True)
+    db.expire_all()
+    assert ledger.balance(db, a)["UZS"] == D("3500000") and ledger.balance(db, a)["USD"] == D("0")
+    assert api.patch(f"/api/payouts/{p['id']}", json={"amount": "1", "currency": "UZS"}).status_code == 400

@@ -18,6 +18,7 @@ class Notifier:
     async def transfer_owner_decided(self, transfer_id: int) -> None: ...  # владелец решил по правке клиента
     async def payment_edited(self, payment_id: int) -> None: ...  # клиент изменил свою заявку на оплату
     async def return_edited(self, return_id: int) -> None: ...  # клиент изменил свою заявку на возврат
+    async def payout_edited(self, payout_id: int) -> None: ...  # владелец изменил до подтверждения
     async def corrected(self, ref: str) -> None: ...  # владелец исправил подтверждённое, ref = 'payout:1'
     async def comment_added(self, ref: str) -> None: ...  # ref = 'payment:5'
 

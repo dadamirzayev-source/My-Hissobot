@@ -211,14 +211,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
             if (theirs.isEmpty && payouts.isEmpty)
               const Padding(padding: EdgeInsets.all(16), child: Text('Ничего нет', textAlign: TextAlign.center)),
             for (final t in theirs) DealCard(t, onChanged: _refresh),
-            for (final p in payouts)
-              GlassCard(
-                child: ListTile(
-                  leading: const IconTile(Icons.outbox_rounded, size: 38),
-                  title: Text('Отдал деньги №${p['id']} · ${p['client']}'),
-                  subtitle: Text('${money(p['amount'], p['currency'])} — ждёт подтверждения клиента'),
-                ),
-              ),
+            for (final p in payouts) PayoutCard(p, onChanged: _refresh),
           ]);
         },
       ),
@@ -300,4 +293,85 @@ class _DebtScreenState extends State<DebtScreen> {
       ),
     );
   }
+}
+
+/// «Отдал деньги», которое ждёт клиента: можно изменить сумму/валюту или отменить.
+class PayoutCard extends StatelessWidget {
+  final Map p;
+  final VoidCallback onChanged;
+  final bool showClient;
+  const PayoutCard(this.p, {super.key, required this.onChanged, this.showClient = true});
+
+  Future<void> _edit(BuildContext context) async {
+    final amount = TextEditingController(text: Dec.parse(p['amount']).toApi().replaceAll('.', ','));
+    final comment = TextEditingController();
+    var cur = '${p['currency']}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: Text('Изменить «отдал деньги» №${p['id']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            SegmentedButton<String>(
+              segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
+              selected: {cur},
+              onSelectionChanged: (s) => set(() => cur = s.first),
+            ),
+            NumberField(amount, 'Сумма'),
+            TextField(controller: comment, decoration: const InputDecoration(labelText: 'Комментарий')),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Клиент получит новую версию и подтвердит её в боте.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13)),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Сохранить')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    if (!await checkBigUsd(context, {cur: Dec.parse(amount.text)}) || !context.mounted) return;
+    final r = await guard(context, () => Api.i.patch('/api/payouts/${p['id']}',
+        {'amount': numOrNull(amount) ?? '', 'currency': cur, 'comment': comment.text}));
+    if (r != null && context.mounted) {
+      showOk(context, 'Изменено. Клиент получил новую версию');
+      onChanged();
+    }
+  }
+
+  Future<void> _cancel(BuildContext context) async {
+    final cm = await askComment(context, 'Отменить «отдал деньги» №${p['id']}?', 'Отменить');
+    if (cm == null || !context.mounted) return;
+    if (await guard(context, () => Api.i.post('/api/payouts/${p['id']}/cancel', {'comment': cm.comment})) != null) {
+      onChanged();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GlassCard(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const IconTile(Icons.outbox_rounded, size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('Отдал деньги №${p['id']}${showClient && p['client'] != null ? ' · ${p['client']}' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Text(money(p['amount'], p['currency']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          if ((p['owner_comment'] ?? '').toString().isNotEmpty) Text('💬 ${p['owner_comment']}'),
+          const SizedBox(height: 4),
+          const Text('Ждёт подтверждения клиента', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+          const SizedBox(height: 8),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+            TextButton(onPressed: () => _edit(context), child: const Text('Изменить')),
+            TextButton(onPressed: () => _cancel(context), child: const Text('Отменить')),
+          ]),
+        ]),
+      );
 }

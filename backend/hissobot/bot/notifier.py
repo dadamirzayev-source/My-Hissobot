@@ -260,6 +260,16 @@ class TelegramNotifier(Notifier):
         chat, text, markup = await in_db(build)
         await self._send(chat, text, markup)
 
+    async def payout_edited(self, payout_id: int) -> None:
+        def build(db):
+            p = payouts.get(db, payout_id)
+            c = db.get(Client, p.client_id)
+            lang = _lang(c)
+            return c.telegram_id, tr(lang, "owner_edited", text=payout_for_client(p, lang)), payout_buttons(p, lang)
+
+        chat, text, markup = await in_db(build)
+        await self._send(chat, text, markup)
+
     async def payout_decided(self, payout_id: int) -> None:
         def build(db):
             p = payouts.get(db, payout_id)

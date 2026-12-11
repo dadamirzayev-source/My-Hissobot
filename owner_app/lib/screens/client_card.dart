@@ -222,24 +222,7 @@ class _ClientCardState extends State<ClientCard> {
                 ]),
               ),
             ]),
-            if (((pend['payouts'] ?? []) as List).isNotEmpty)
-              Section('Отдал деньги — ждут подтверждения клиента', icon: Icons.hourglass_top, iconColor: AppColors.orange, [
-                for (final p in (pend['payouts'] ?? []) as List)
-                  ListTile(
-                    title: Text('Отдал деньги №${p['id']}'),
-                    subtitle: Text(money(p['amount'], p['currency'])),
-                    trailing: TextButton(
-                      child: const Text('Отменить'),
-                      onPressed: () async {
-                        final cm = await askComment(context, 'Отменить запись №${p['id']}?', 'Отменить');
-                        if (cm == null || !context.mounted) return;
-                        if (await guard(context, () => Api.i.post('/api/payouts/${p['id']}/cancel', {'comment': cm.comment})) != null) {
-                          _refresh();
-                        }
-                      },
-                    ),
-                  ),
-              ]),
+            for (final p in (pend['payouts'] ?? []) as List) PayoutCard(p, onChanged: _refresh, showClient: false),
             for (final t in pend['transfers']) DealCard(t, onChanged: _refresh, showClient: false),
             for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),
             for (final r in pend['returns']) RequestCard({...r, 'type': 'return'}, onChanged: _refresh, showClient: false),
