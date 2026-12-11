@@ -5,7 +5,7 @@ import secrets
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from hissobot.config import settings
 from hissobot.errors import DomainError, NotFound
@@ -52,7 +52,7 @@ def delete_category(db: Session, category_id: int) -> None:
 
 def list_products(db: Session, q: str | None = None, category_id: int | None = None,
                   include_inactive: bool = False) -> list[Product]:
-    stmt = select(Product).order_by(Product.name)
+    stmt = select(Product).options(selectinload(Product.category)).order_by(Product.name)
     if not include_inactive:
         stmt = stmt.where(Product.is_active.is_(True))
     if category_id:

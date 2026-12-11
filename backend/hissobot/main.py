@@ -7,10 +7,12 @@ import asyncio
 import contextlib
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -68,6 +70,17 @@ async def lifespan(app: FastAPI):
 def create_app(with_lifespan: bool = True) -> FastAPI:
     app = FastAPI(title="MY HISSOBOT API", version="2.0", lifespan=lifespan if with_lifespan else None)
     app.state.notifier = Notifier()
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+    @app.middleware("http")
+    async def slow_log(request: Request, call_next):
+        """Медленные запросы пишем в журнал: docker compose logs app | grep МЕДЛЕННО"""
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        ms = (time.perf_counter() - t0) * 1000
+        if ms > 1500:
+            logging.getLogger("hissobot").warning("МЕДЛЕННО %s %s — %.0f мс", request.method, request.url.path, ms)
+        return response
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError):

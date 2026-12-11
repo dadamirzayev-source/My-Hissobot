@@ -34,10 +34,17 @@ class TransferScreen extends StatefulWidget {
 }
 
 class _TransferScreenState extends State<TransferScreen> {
-  late final Future<dynamic> _f = Future.wait([
-    Api.i.get('/api/products'),
-    Api.i.get('/api/clients/${widget.clientId}/prices?direction=$_dir'),
-  ]);
+  late Future<dynamic> _f = _load();
+
+  /// Каталог и договорные цены грузятся параллельно. Если цены не загрузились
+  /// (например, сервер ещё не обновлён), форма всё равно открывается со стандартными ценами.
+  Future<List> _load() async {
+    final prices = Api.i
+        .get('/api/clients/${widget.clientId}/prices?direction=$_dir')
+        .then<dynamic>((v) => v, onError: (_) => <String, dynamic>{});
+    final products = await Api.i.get('/api/products');
+    return [products, await prices];
+  }
   final _lines = <_Line>[];
   final _comment = TextEditingController();
   String _q = '';
@@ -219,7 +226,7 @@ class _TransferScreenState extends State<TransferScreen> {
       appBar: AppBar(title: Text('${widget.purchase ? 'Купил у' : 'Передать'}: ${widget.clientName}')),
       body: Loader(
         future: _f,
-        onRefresh: () async {},
+        onRefresh: () async => setState(() => _f = _load()),
         builder: (data) {
           final products = (data[0] as List).where((p) => p['is_active'] != false).toList();
           final agreed = data[1] as Map;

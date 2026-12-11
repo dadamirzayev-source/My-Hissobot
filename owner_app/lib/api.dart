@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -19,6 +20,9 @@ class Api {
 
   static const defaultServer = 'http://188.227.106.113:8010';
   final _store = const FlutterSecureStorage();
+  // Одно постоянное соединение (keep-alive): не открываем новое на каждый запрос — так заметно быстрее.
+  final http.Client _http = http.Client();
+  static const _timeout = Duration(seconds: 15);
   String server = defaultServer;
   String? token;
 
@@ -79,28 +83,30 @@ class Api {
 
   Future<dynamic> _wrap(Future<http.Response> Function() f) async {
     try {
-      return await _handle(await f().timeout(const Duration(seconds: 30)));
+      return await _handle(await f().timeout(_timeout));
     } on ApiError {
       rethrow;
+    } on TimeoutException {
+      throw ApiError('Сервер не ответил за 15 секунд. Проверьте интернет и нажмите «Повторить»');
     } catch (_) {
       throw ApiError('Нет связи с сервером. Проверьте интернет и адрес сервера');
     }
   }
 
-  Future<dynamic> get(String path) => _wrap(() => http.get(Uri.parse(url(path)), headers: _headers));
+  Future<dynamic> get(String path) => _wrap(() => _http.get(Uri.parse(url(path)), headers: _headers));
 
   Future<dynamic> post(String path, [Object? body]) =>
-      _wrap(() => http.post(Uri.parse(url(path)), headers: _headers, body: jsonEncode(body ?? {})));
+      _wrap(() => _http.post(Uri.parse(url(path)), headers: _headers, body: jsonEncode(body ?? {})));
 
   Future<dynamic> patch(String path, Object body) =>
-      _wrap(() => http.patch(Uri.parse(url(path)), headers: _headers, body: jsonEncode(body)));
+      _wrap(() => _http.patch(Uri.parse(url(path)), headers: _headers, body: jsonEncode(body)));
 
-  Future<dynamic> delete(String path) => _wrap(() => http.delete(Uri.parse(url(path)), headers: _headers));
+  Future<dynamic> delete(String path) => _wrap(() => _http.delete(Uri.parse(url(path)), headers: _headers));
 
   Future<dynamic> upload(String path, String filePath, String contentType) => _wrap(() async {
         final req = http.MultipartRequest('POST', Uri.parse(url(path)));
         if (token != null) req.headers['Authorization'] = 'Bearer $token';
         req.files.add(await http.MultipartFile.fromPath('file', filePath, contentType: MediaType.parse(contentType)));
-        return http.Response.fromStream(await req.send());
+        return http.Response.fromStream(await _http.send(req));
       });
 }
