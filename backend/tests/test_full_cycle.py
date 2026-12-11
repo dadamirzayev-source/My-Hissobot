@@ -169,7 +169,7 @@ async def test_full_cycle(api, db, tg, notifier):
     # Клиент в боте видит те же цифры
     await client_tg.say("💰 Баланс")
     text = session.texts(CLIENT)[-1]
-    assert "долг $10,00" in text and "Чашка — 3 шт по $10,00" in text
+    assert "долг $10,00" in text and "Чашка" not in text and "Ожидают подтверждения" in text  # товары на руках не показываем
     # и ту же историю с обоими комментариями
     await client_tg.say("📜 История")
     hist = session.texts(CLIENT)[-1]

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from hissobot.bot.i18n import T, t
 from hissobot.money import fmt_money, fmt_qty
+from hissobot.services.transfers import totals_text
 
 TZ = ZoneInfo(os.getenv("TZ_NAME", "Asia/Tashkent"))
 
@@ -63,16 +64,44 @@ def holdings_block(holdings, lang: str = "ru") -> str:
     )
 
 
+SEP = "─────────────"
+
+_KIND = {  # название записи в списке «ждут подтверждения»
+    "out": {"ru": "📦 Передача товара", "uz": "📦 Tovar berish"},
+    "in": {"ru": "🛒 Покупка товара", "uz": "🛒 Xarid"},
+    "payment": {"ru": "💵 Оплата", "uz": "💵 To‘lov"},
+    "payout": {"ru": "💸 Выдача денег", "uz": "💸 Pul berish"},
+    "return": {"ru": "↩️ Возврат", "uz": "↩️ Qaytarish"},
+}
+_WHO = {  # кого ждёт запись: (для клиента, для владельца)
+    "client": ({"ru": "ждёт вашего подтверждения", "uz": "sizning tasdig‘ingizni kutmoqda"}, "ждёт клиента"),
+    "owner": ({"ru": "ждёт подтверждения владельца", "uz": "egasi tasdig‘ini kutmoqda"}, "ждёт вас"),
+}
+
+
 def report_text(name: str, rep: dict, lang: str = "ru", owner: bool = False) -> str:
+    """Баланс и то, что ждёт подтверждения. Товары на руках не показываем."""
+    lng = "ru" if owner else lang
     p = rep["pending"]
-    lines = [f"👤 <b>{e(name)}</b>", "", t(lang, "balance"), balance_block(rep["balance"], lang, owner), "",
-             t(lang, "on_hand"), holdings_block(rep["holdings"], lang)]
-    waiting = [t(lang, "w_purchase" if x.direction == "in" else "w_transfer", id=x.id) for x in p["transfers"]]
-    waiting += [t(lang, "w_payout", id=x.id, amount=fmt_money(x.amount, x.currency, lang)) for x in p.get("payouts", [])]
-    waiting += [t(lang, "w_payment", id=x.id, amount=fmt_money(x.amount, x.currency, lang)) for x in p["payments"]]
-    waiting += [t(lang, "w_return", id=x.id) for x in p["returns"]]
-    if waiting:
-        lines += ["", t(lang, "waiting"), *waiting]
+    rows = []  # (вид, номер, сумма, кого ждём)
+    for x in p["transfers"]:
+        rows.append((x.direction, x.id, totals_text(x.items, lng), x.awaiting))
+    for x in p.get("payouts", []):
+        rows.append(("payout", x.id, fmt_money(x.amount, x.currency, lng), "owner" if x.created_by == "client" else "client"))
+    for x in p["payments"]:
+        rows.append(("payment", x.id, fmt_money(x.amount, x.currency, lng), "owner"))
+    for x in p["returns"]:
+        rows.append(("return", x.id, totals_text(x.items, lng), "owner"))
+
+    bal_title = "💰 <b>Баланс</b>" if lng == "ru" else "💰 <b>Balans</b>"
+    lines = [f"👤 <b>{e(name)}</b>", SEP, bal_title, balance_block(rep["balance"], lng, owner)]
+    wait_title = "⏳ <b>Ожидают подтверждения:</b>" if lng == "ru" else "⏳ <b>Tasdiqlanishi kutilayotgan:</b>"
+    lines += [SEP, wait_title]
+    if not rows:
+        lines.append("  нет" if lng == "ru" else "  yo‘q")
+    for kind, rid, amount, who in rows:
+        status = _WHO[who][1] if owner else _WHO[who][0][lng]
+        lines.append(f"\n{_KIND[kind][lng]} №{rid}\n  <b>{amount}</b> · <i>{status}</i>")
     return "\n".join(lines)
 
 
