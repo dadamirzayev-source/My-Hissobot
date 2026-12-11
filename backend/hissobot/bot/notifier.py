@@ -43,8 +43,7 @@ def transfer_for_client(db, t, lang: str = "ru") -> str:
 
 def transfer_buttons(t, lang: str = "ru"):
     yes = "btn_gave" if t.direction == "in" else "btn_received"
-    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, "btn_comment"), f"cm:transfer:{t.id}")],
-              [(tr(lang, "btn_edit"), f"te:{t.id}")])
+    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, "btn_comment"), f"cm:transfer:{t.id}")])
 
 
 def transfer_for_owner(db, t) -> str:

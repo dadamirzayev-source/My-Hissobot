@@ -69,8 +69,6 @@ class Flow(StatesGroup):
     pay_amount = State()
     ret_qty = State()
     new_password = State()
-    edit_qty = State()
-    edit_price = State()
 
 
 async def who3(tg_id: int) -> tuple[str | None, int | None, str]:
@@ -305,93 +303,12 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         await cb.answer()
         await cb.message.answer(t(lang, "ask_pending_comment"), reply_markup=cancel_kb(lang))
 
-    @r.callback_query(F.data.regexp(r"^te:\d+$"))
-    async def c_edit(cb: CallbackQuery, state: FSMContext):
-        role, cid, lang = await who3(cb.from_user.id)
-        if role != "client":
-            await cb.answer(t(lang, "no_access"), show_alert=True)
-            return
-        tid = int(cb.data[3:])
-        try:
-            tr_ = await in_db(lambda db: transfers.get_transfer(db, tid, cid))
-        except DomainError as err:
-            await cb.answer(err.message, show_alert=True)
-            return
-        await cb.answer()
-        if tr_.status != "pending":
-            await cb.message.answer(t(lang, "edit_closed"))
-            return
-        if len(tr_.items) == 1:
-            await _ask_qty(cb.message, state, lang, tr_, tr_.items[0])
-            return
-        rows = [[(f"{i.product_name[:28]} · {fmt_qty(i.qty)} × {fmt_money(i.unit_price, i.currency, lang)}",
-                  f"tl:{tid}:{i.id}")] for i in tr_.items[:30]]
-        rows.append([(t(lang, "btn_cancel"), "cancel")])
-        await cb.message.answer(t(lang, "edit_which"), reply_markup=kb(*rows))
-
-    async def _ask_qty(msg: Message, state: FSMContext, lang, tr_, item):
-        await state.set_state(Flow.edit_qty)
-        await state.update_data(tid=tr_.id, item_id=item.id, price=fmt_money(item.unit_price, item.currency, lang))
-        await msg.answer(t(lang, "edit_qty", name=tx.e(item.product_name), qty=fmt_qty(item.qty)),
-                         reply_markup=cancel_kb(lang))
-
-    @r.callback_query(F.data.regexp(r"^tl:\d+:\d+$"))
-    async def c_edit_line(cb: CallbackQuery, state: FSMContext):
-        role, cid, lang = await who3(cb.from_user.id)
-        if role != "client":
-            await cb.answer(t(lang, "no_access"), show_alert=True)
-            return
-        _, sid, siid = cb.data.split(":")
-        tr_ = await in_db(lambda db: transfers.get_transfer(db, int(sid), cid))
-        item = next((i for i in tr_.items if i.id == int(siid)), None)
-        await cb.answer()
-        if item is None or tr_.status != "pending":
-            await cb.message.answer(t(lang, "edit_closed"))
-            return
-        await cb.message.edit_reply_markup(reply_markup=None)
-        await _ask_qty(cb.message, state, lang, tr_, item)
-
-    @r.message(Flow.edit_qty, F.text, ~F.text.in_(BUTTONS))
-    async def c_edit_qty(m: Message, state: FSMContext):
-        from hissobot.money import qty as to_qty
-        _, _, lang = await who3(m.from_user.id)
-        q = None
-        if m.text.strip() != "-":
-            try:
-                q = to_qty(m.text)
-                if q <= 0:
-                    raise DomainError("Количество должно быть больше нуля")
-            except DomainError:
-                await m.answer(t(lang, "bad_qty"), reply_markup=cancel_kb(lang))
-                return
-        await state.update_data(qty=str(q) if q is not None else None)
-        await state.set_state(Flow.edit_price)
-        data = await state.get_data()
-        await m.answer(t(lang, "edit_price", price=data["price"]), reply_markup=cancel_kb(lang))
-
-    @r.message(Flow.edit_price, F.text, ~F.text.in_(BUTTONS))
-    async def c_edit_price(m: Message, state: FSMContext):
-        from hissobot.money import money
-        _, cid, lang = await who3(m.from_user.id)
-        pr = None
-        if m.text.strip() != "-":
-            try:
-                pr = money(m.text, "Цена")
-                if pr < 0:
-                    raise DomainError("Цена не может быть отрицательной")
-            except DomainError:
-                await m.answer(t(lang, "bad_amount"), reply_markup=cancel_kb(lang))
-                return
-        data = await state.get_data()
+    @r.callback_query(F.data.regexp(r"^(te|tl):"))
+    async def c_edit_disabled(cb: CallbackQuery, state: FSMContext):
+        """Изменять сделку может только владелец (в приложении). Старые кнопки «Изменить» не работают."""
         await state.clear()
-        change = {"item_id": data["item_id"], "qty": data.get("qty"), "price": str(pr) if pr is not None else None}
-        try:
-            await in_db(lambda db: transfers.edit_items(db, data["tid"], [change], "client", cid))
-        except DomainError as err:
-            await m.answer(f"⚠️ {tx.e(err.message)}", reply_markup=client_menu(lang))
-            return
-        await notifier.transfer_edited(data["tid"])
-        await m.answer(t(lang, "edit_sent"), reply_markup=client_menu(lang))
+        _, _, lang = await who3(cb.from_user.id)
+        await cb.answer(t(lang, "no_edit"), show_alert=True)
 
     @r.callback_query(F.data.regexp(r"^ot:(ok|no):\d+$"))
     async def o_transfer_decision(cb: CallbackQuery):

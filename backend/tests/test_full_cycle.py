@@ -324,7 +324,7 @@ async def test_old_client_without_language_is_asked_on_start(db, tg, setup):
 
 
 async def test_edit_deal_before_confirmation(api, db, tg, setup, notifier):
-    """До подтверждения сделку можно изменить; подтверждает другая сторона; после — менять нельзя."""
+    """До подтверждения владелец может изменить сделку (клиент — нет); после подтверждения менять нельзя."""
     from hissobot.services import ledger, transfers
 
     session, user = tg
@@ -338,35 +338,29 @@ async def test_edit_deal_before_confirmation(api, db, tg, setup, notifier):
     assert r.status_code == 200 and r.json()["awaiting"] == "client" and r.json()["items"][0]["line_total"] == "36.00"
     assert ("transfer_edited", tr["id"]) in notifier.events
 
-    # клиент в боте меняет количество на 3, цену не трогает
+    # клиент изменить не может — только владелец; старая кнопка «Изменить» не работает
     client = user(CLIENT_TG)
     await client.press(f"te:{tr['id']}")
-    assert "сейчас 4 шт" in session.texts(CLIENT_TG)[-1]
     await client.say("3")
-    await client.say("-")
-    assert "отправлены владельцу" in session.texts(CLIENT_TG)[-1]
     db.expire_all()
     t = transfers.get_transfer(db, tr["id"])
-    assert t.awaiting == "owner" and t.items[0].qty == D("3") and t.items[0].unit_price == D("9")
-    assert ledger.balance(db, a)["USD"] == D("0.00")  # до подтверждения баланс не меняется
+    assert t.items[0].qty == D("4") and t.awaiting == "client"
+    assert f"te:{tr['id']}" not in session.buttons()
+    with pytest.raises(Exception):
+        transfers.edit_items(db, tr["id"], [{"item_id": item_id, "qty": "1"}], "client", setup["a"])
+    db.rollback()
 
-    # клиент больше не может подтвердить сам — ждём владельца
+    # клиент подтверждает изменённую владельцем сделку
     await client.press(f"t:ok:{tr['id']}")
     db.expire_all()
-    assert transfers.get_transfer(db, tr["id"]).status == "pending"
-
-    # владелец подтверждает в боте
-    await user(OWNER_TG).press(f"ot:ok:{tr['id']}")
-    db.expire_all()
     assert transfers.get_transfer(db, tr["id"]).status == "confirmed"
-    assert ledger.balance(db, a)["USD"] == D("27.00")
-    assert ("transfer_owner_decided", tr["id"]) in notifier.events
+    assert ledger.balance(db, a)["USD"] == D("36.00")
 
     # после подтверждения изменить нельзя
     r = api.patch(f"/api/transfers/{tr['id']}", json={"items": [{"item_id": item_id, "qty": "1"}]})
     assert r.status_code == 400
     hist = [e.text for e in reports.history(db, a)]
-    assert any("Клиент изменил" in x for x in hist) and any("Владелец изменил" in x for x in hist)
+    assert any("Владелец изменил" in x for x in hist)
 
 
 async def test_client_cannot_refuse_only_confirm_or_comment(api, db, tg, setup, notifier):

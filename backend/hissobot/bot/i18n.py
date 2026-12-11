@@ -193,6 +193,8 @@ T: dict[str, dict[str, str]] = {
     "ask_pending_comment": {"ru": "Напишите комментарий одним сообщением — владелец его получит.",
                             "uz": "Izohni bitta xabarda yozing — egasi uni oladi."},
     "pending_comment_sent": {"ru": "💬 Комментарий отправлен владельцу.", "uz": "💬 Izoh egasiga yuborildi."},
+    "no_edit": {"ru": "Изменить сделку может только владелец. Если не согласны — оставьте комментарий.",
+                "uz": "Bitimni faqat egasi o‘zgartira oladi. Rozi bo‘lmasangiz — izoh qoldiring."},
     "no_refuse": {"ru": "Отказ недоступен. Если не согласны — оставьте комментарий.",
                   "uz": "Rad etib bo‘lmaydi. Rozi bo‘lmasangiz — izoh qoldiring."},
 }

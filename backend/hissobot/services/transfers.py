@@ -201,10 +201,9 @@ def owner_decide(db: Session, transfer_id: int, accept: bool, comment: str | Non
 def edit_items(db: Session, transfer_id: int, changes: list[dict], by: str, client_id: int | None = None) -> Transfer:
     """Изменить количество и/или цену строк сделки до подтверждения.
     changes: [{"item_id": 5, "qty": "3", "price": "9.50"}]. После изменения сделку подтверждает другая сторона."""
+    if by != "owner":
+        raise Forbidden("Изменить сделку может только владелец")
     t = _lock(db, transfer_id)
-    if by == "client" and t.client_id != client_id:
-        db.rollback()
-        raise Forbidden("Это не ваша сделка")
     if t.status != "pending":
         db.rollback()
         raise DomainError("Сделка уже подтверждена или закрыта — изменить нельзя")
