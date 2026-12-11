@@ -33,7 +33,7 @@ def create(db: Session, client_id: int, amount, currency: str, comment: str | No
     add_history(db, client_id, "payout_created", "owner",
                 f"Владелец отдал клиенту {fmt_money(a, cur)} (№{p.id}) — ждёт подтверждения клиента",
                 comment, "payout", p.id,
-                text_uz=f"Egasi mijozga {fmt_money(a, cur, 'uz')} berdi (№{p.id}) — mijoz tasdig‘ini kutmoqda")
+                text_uz=f"Mijozga {fmt_money(a, cur, 'uz')} berildi (№{p.id}) — mijoz tasdig‘ini kutmoqda")
     db.commit()
     return p
 
@@ -54,7 +54,7 @@ def client_report(db: Session, client_id: int, amount, currency: str, comment: s
     add_history(db, client_id, "payout_created", "client",
                 f"Клиент получил от владельца {fmt_money(a, cur)} (№{p.id}) — ждёт подтверждения владельца",
                 comment, "payout", p.id,
-                text_uz=f"Mijoz egasidan {fmt_money(a, cur, 'uz')} oldi (№{p.id}) — egasi tasdig‘ini kutmoqda")
+                text_uz=f"Mijoz {fmt_money(a, cur, 'uz')} oldi (№{p.id}) — tasdiq kutilmoqda")
     db.commit()
     return p
 
@@ -75,11 +75,11 @@ def owner_decide(db: Session, payout_id: int, accept: bool, comment: str | None 
         ledger.post(db, p.client_id, p.currency, Decimal(p.amount), "payout", f"payout:{p.id}")
         p.status = "confirmed"
         kind, text = "payout_confirmed", f"Владелец подтвердил: клиент получил {amount} (№{p.id})"
-        text_uz = f"Egasi tasdiqladi: mijoz {fmt_money(p.amount, p.currency, 'uz')} oldi (№{p.id})"
+        text_uz = f"Tasdiqlandi: mijoz {fmt_money(p.amount, p.currency, 'uz')} oldi (№{p.id})"
     else:
         p.status = "rejected"
         kind, text = "payout_rejected", f"Владелец не подтвердил выдачу {amount} (№{p.id})"
-        text_uz = f"Egasi {fmt_money(p.amount, p.currency, 'uz')} berilganini tasdiqlamadi (№{p.id})"
+        text_uz = f"{fmt_money(p.amount, p.currency, 'uz')} berilgani tasdiqlanmadi (№{p.id})"
     p.owner_comment = comment
     p.decided_at = now()
     add_history(db, p.client_id, kind, "owner", text, comment, "payout", p.id, text_uz=text_uz)
@@ -152,7 +152,7 @@ def edit(db: Session, payout_id: int, amount, currency: str, comment: str | None
     add_history(db, p.client_id, "payout_edited", "owner",
                 f"Владелец изменил «отдал деньги» №{p.id}: {old} → {fmt_money(a, cur)} — ждёт подтверждения клиента",
                 clean_comment(comment), "payout", p.id,
-                text_uz=f"Egasi pul berish №{p.id} ni o‘zgartirdi: {fmt_money(a, cur, 'uz')} — mijoz tasdig‘ini kutmoqda")
+                text_uz=f"Pul berish №{p.id} o‘zgartirildi: {fmt_money(a, cur, 'uz')} — mijoz tasdig‘ini kutmoqda")
     db.commit()
     return p
 
@@ -173,7 +173,7 @@ def cancel(db: Session, payout_id: int, comment: str | None = None) -> Decision:
     p.decided_at = now()
     add_history(db, p.client_id, "payout_cancelled", "owner",
                 f"Владелец отменил запись о выдаче {fmt_money(p.amount, p.currency)} (№{p.id})", comment, "payout", p.id,
-                text_uz=f"Egasi {fmt_money(p.amount, p.currency, 'uz')} berilgani haqidagi yozuvni bekor qildi (№{p.id})")
+                text_uz=f"{fmt_money(p.amount, p.currency, 'uz')} berilgani haqidagi yozuv bekor qilindi (№{p.id})")
     db.commit()
     return Decision(p, True)
 

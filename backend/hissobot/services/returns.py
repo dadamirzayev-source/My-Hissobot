@@ -149,11 +149,11 @@ def owner_decide(db: Session, rid: int, approve: bool, comment: str | None = Non
             ledger.post(db, r.client_id, cur, -total, "return", f"return:{r.id}:{cur}")
         r.status = "approved"
         text, kind = f"Владелец принял возврат №{r.id}: {describe(r)} на {totals_text(r.items)}", "return_approved"
-        text_uz = f"Egasi qaytarish №{r.id} ni qabul qildi: {describe(r)}, {totals_text(r.items, 'uz')}"
+        text_uz = f"Qaytarish №{r.id} qabul qilindi: {describe(r)}, {totals_text(r.items, 'uz')}"
     else:
         r.status = "rejected"
         text, kind = f"Владелец отклонил возврат №{r.id}: {describe(r)}", "return_rejected"
-        text_uz = f"Egasi qaytarish №{r.id} ni rad etdi: {describe(r)}"
+        text_uz = f"Qaytarish №{r.id} rad etildi: {describe(r)}"
     r.owner_comment = comment
     r.decided_at = now()
     add_history(db, r.client_id, kind, "owner", text, comment, "return", r.id, text_uz=text_uz)

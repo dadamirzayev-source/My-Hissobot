@@ -147,10 +147,10 @@ def client_goods(db: Session, client_id: int, items: list[dict], comment: str | 
     db.flush()
     if direction == "in":
         text = f"Клиент отдал товар (покупка №{t.id}) на {totals_text(t.items)} — ждёт подтверждения владельца"
-        text_uz = f"Mijoz tovar berdi (xarid №{t.id}), {totals_text(t.items, 'uz')} — egasi tasdig‘ini kutmoqda"
+        text_uz = f"Mijoz tovar berdi (xarid №{t.id}), {totals_text(t.items, 'uz')} — tasdiq kutilmoqda"
     else:
         text = f"Клиент получил товар (передача №{t.id}) на {totals_text(t.items)} — ждёт подтверждения владельца"
-        text_uz = f"Mijoz tovar oldi (№{t.id}), {totals_text(t.items, 'uz')} — egasi tasdig‘ini kutmoqda"
+        text_uz = f"Mijoz tovar oldi (№{t.id}), {totals_text(t.items, 'uz')} — tasdiq kutilmoqda"
     add_history(db, client_id, "transfer_created", "client", text, comment, "transfer", t.id, text_uz=text_uz)
     db.commit()
     return t
@@ -172,7 +172,7 @@ def _lock(db: Session, transfer_id: int) -> Transfer:
 
 def _apply(db: Session, t: Transfer, accept: bool, actor: str) -> tuple[str, str, str]:
     """Применить решение по сделке. Возвращает (kind, text, text_uz) для истории."""
-    who_ru, who_uz = ("Клиент", "Mijoz") if actor == "client" else ("Владелец", "Egasi")
+    who_ru, who_uz = ("Клиент", "Mijoz") if actor == "client" else ("Владелец", "Nano Energy")
     if accept and t.direction == "in":
         # покупка у клиента: товар приходит на склад, долг клиента уменьшается (или владелец становится должен)
         products = lock_products(db, [i.product_id for i in t.items if i.product_id])
@@ -285,9 +285,9 @@ def edit_items(db: Session, transfer_id: int, changes: list[dict], by: str, clie
         db.rollback()
         raise DomainError("Ничего не изменилось")
     t.awaiting = "owner" if by == "client" else "client"
-    who_ru, who_uz = ("Клиент", "Mijoz") if by == "client" else ("Владелец", "Egasi")
+    who_ru, who_uz = ("Клиент", "Mijoz") if by == "client" else ("Владелец", "Nano Energy")
     wait_ru = "ждёт подтверждения владельца" if by == "client" else "ждёт подтверждения клиента"
-    wait_uz = "egasi tasdig‘ini kutmoqda" if by == "client" else "mijoz tasdig‘ini kutmoqda"
+    wait_uz = "tasdiq kutilmoqda" if by == "client" else "mijoz tasdig‘ini kutmoqda"
     add_history(db, t.client_id, "transfer_edited", by,
                 f"{who_ru} изменил {_name(t).lower()}: " + "; ".join(notes_ru) + f". Итого {totals_text(t.items)} — {wait_ru}",
                 None, "transfer", t.id,
@@ -309,7 +309,7 @@ def cancel_transfer(db: Session, transfer_id: int, comment: str | None = None) -
     t.status = "cancelled"
     t.decided_at = now()
     add_history(db, t.client_id, "transfer_cancelled", "owner", f"Владелец отменил: {_name(t).lower()}",
-                comment, "transfer", t.id, text_uz=f"Egasi bekor qildi: {_name(t, 'uz')}")
+                comment, "transfer", t.id, text_uz=f"Bekor qilindi: {_name(t, 'uz')}")
     db.commit()
     return Decision(t, True)
 

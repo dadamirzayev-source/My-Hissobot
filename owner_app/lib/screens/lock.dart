@@ -46,7 +46,7 @@ class _LockScreenState extends State<LockScreen> {
   Future<void> _biometric() async {
     try {
       if (!await _auth.isDeviceSupported()) return;
-      final ok = await _auth.authenticate(localizedReason: 'Вход в MY HISSOBOT');
+      final ok = await _auth.authenticate(localizedReason: 'Вход в Nano Energy');
       if (ok) _open();
     } catch (_) {/* нет отпечатка — остаётся PIN */}
   }

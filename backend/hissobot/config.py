@@ -26,6 +26,7 @@ class Settings:
     session_days: int = field(default_factory=lambda: int(os.getenv("SESSION_DAYS", "90")))
     # Отключить подтверждение входа через бота (только для локальной разработки).
     login_without_bot: bool = field(default_factory=lambda: os.getenv("LOGIN_WITHOUT_BOT", "") == "1")
+    shop_name: str = field(default_factory=lambda: os.getenv("SHOP_NAME", "Nano Energy"))
     rates_enabled: bool = field(default_factory=lambda: os.getenv("RATES_ENABLED", "1") == "1")
 
 

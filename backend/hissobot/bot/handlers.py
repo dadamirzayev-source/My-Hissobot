@@ -25,6 +25,7 @@ from hissobot.bot.notifier import (
     transfer_for_client,
     transfer_for_owner,
 )
+from hissobot.config import settings
 from hissobot.errors import DomainError
 from hissobot.models import Client, Payout
 from hissobot.money import fmt_money, fmt_qty
@@ -96,9 +97,10 @@ async def who(tg_id: int) -> tuple[str | None, int | None]:
     return role, cid
 
 
-NOT_LINKED = ("Здравствуйте! Этот бот ведёт учёт товара и оплат.\n"
-              "Чтобы подключиться, откройте ссылку-приглашение, которую вам прислал владелец.\n\n"
-              "Assalomu alaykum! Ulanish uchun egasi yuborgan taklif havolasini oching.")
+NOT_LINKED = (f"🔋 <b>{tx.e(settings.shop_name)}</b>\n\n"
+              "Здравствуйте! Этот бот ведёт учёт товара и оплат.\n"
+              "Чтобы подключиться, откройте ссылку-приглашение, которую вам прислали.\n\n"
+              "Assalomu alaykum! Ulanish uchun sizga yuborilgan taklif havolasini oching.")
 
 
 def build(token: str, notifier: Notifier | None = None) -> tuple[Bot, Dispatcher, Notifier]:
@@ -125,7 +127,7 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
                 await m.answer(f"⚠️ {tx.e(err.message)}")
                 return
             if c.lang:
-                await m.answer(t(c.lang, "welcome", name=tx.e(c.name)), reply_markup=client_menu(c.lang))
+                await m.answer(t(c.lang, "welcome", name=tx.e(c.name), shop=tx.e(settings.shop_name)), reply_markup=client_menu(c.lang))
             else:  # первый вход — сначала язык
                 await m.answer(t("ru", "choose_lang"), reply_markup=LANG_KB)
             return
@@ -163,7 +165,7 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         c, first = await in_db(f)
         await cb.answer()
         await cb.message.edit_reply_markup(reply_markup=None)
-        await cb.message.answer(t(lang, "welcome", name=tx.e(c.name)) if first else t(lang, "lang_set"),
+        await cb.message.answer(t(lang, "welcome", name=tx.e(c.name), shop=tx.e(settings.shop_name)) if first else t(lang, "lang_set"),
                                 reply_markup=client_menu(lang))
 
     # ---------- общий шаг «комментарий» ----------

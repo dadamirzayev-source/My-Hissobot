@@ -74,7 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(24), children: [
           const SizedBox(height: 40),
-          Text('MY HISSOBOT', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
+          Text('Nano Energy', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 8),
           const Text('Вход владельца', textAlign: TextAlign.center),
           const SizedBox(height: 32),

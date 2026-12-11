@@ -131,6 +131,6 @@ def unlink_telegram(db: Session, client_id: int) -> Client:
     c.telegram_username = None
     c.linked_at = None
     add_history(db, c.id, "client_unlinked", "owner", "Владелец отвязал Telegram клиента",
-                text_uz="Egasi mijozning Telegramini uzib qo‘ydi")
+                text_uz="Mijozning Telegrami uzildi")
     db.commit()
     return c

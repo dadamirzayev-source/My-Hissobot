@@ -80,7 +80,7 @@ class _ClientCardState extends State<ClientCard> {
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
-              SharePlus.instance.share(ShareParams(text: 'Подключитесь к учёту MY HISSOBOT: $link'));
+              SharePlus.instance.share(ShareParams(text: 'Nano Energy — подключитесь к учёту: $link'));
             },
             icon: const Icon(Icons.send_rounded),
             label: const Padding(padding: EdgeInsets.all(10), child: Text('Отправить в Telegram')),

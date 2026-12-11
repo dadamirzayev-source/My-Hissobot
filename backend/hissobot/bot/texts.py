@@ -6,6 +6,7 @@ from html import escape
 from zoneinfo import ZoneInfo
 
 from hissobot.bot.i18n import T, t
+from hissobot.config import settings
 from hissobot.money import fmt_money, fmt_qty
 from hissobot.services.transfers import totals_text
 
@@ -75,7 +76,7 @@ _KIND = {  # название записи в списке «ждут подтв
 }
 _WHO = {  # кого ждёт запись: (для клиента, для владельца)
     "client": ({"ru": "ждёт вашего подтверждения", "uz": "sizning tasdig‘ingizni kutmoqda"}, "ждёт клиента"),
-    "owner": ({"ru": "ждёт подтверждения владельца", "uz": "egasi tasdig‘ini kutmoqda"}, "ждёт вас"),
+    "owner": ({"ru": "ждёт подтверждения", "uz": "tasdiq kutilmoqda"}, "ждёт вас"),
 }
 
 
@@ -94,13 +95,14 @@ def report_text(name: str, rep: dict, lang: str = "ru", owner: bool = False) -> 
         rows.append(("return", x.id, totals_text(x.items, lng), "owner"))
 
     bal_title = "💰 <b>Баланс</b>" if lng == "ru" else "💰 <b>Balans</b>"
-    lines = [f"👤 <b>{e(name)}</b>", SEP, bal_title, balance_block(rep["balance"], lng, owner)]
+    lines = [] if owner else [f"🔋 <b>{e(settings.shop_name)}</b>"]
+    lines += [f"👤 <b>{e(name)}</b>", SEP, bal_title, balance_block(rep["balance"], lng, owner)]
     wait_title = "⏳ <b>Ожидают подтверждения:</b>" if lng == "ru" else "⏳ <b>Tasdiqlanishi kutilayotgan:</b>"
     lines += [SEP, wait_title]
     if not rows:
         lines.append("  нет" if lng == "ru" else "  yo‘q")
     for kind, rid, amount, who in rows:
-        status = _WHO[who][1] if owner else _WHO[who][0][lng]
+        status = _WHO[who][1] if owner else _WHO[who][0][lng].format(shop=e(settings.shop_name))
         lines.append(f"\n{_KIND[kind][lng]} №{rid}\n  <b>{amount}</b> · <i>{status}</i>")
     return "\n".join(lines)
 

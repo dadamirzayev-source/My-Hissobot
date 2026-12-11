@@ -23,7 +23,7 @@ class OwnerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'MY HISSOBOT',
+      title: 'Nano Energy',
       navigatorKey: navKey,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),

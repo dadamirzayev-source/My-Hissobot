@@ -378,7 +378,7 @@ async def test_client_cannot_refuse_only_confirm_or_comment(api, db, tg, setup, 
     assert transfers.get_transfer(db, tr["id"]).status == "pending"
     await client.press(f"cm:transfer:{tr['id']}")
     await client.say("Привезли 1 штуку, а не 2")
-    assert "отправлен владельцу" in session.texts(CLIENT_TG)[-1]
+    assert "Комментарий отправлен" in session.texts(CLIENT_TG)[-1]
     assert ("comment_added", f"client_transfer:{tr['id']}") in notifier.events
     ev = [e for e in reports.history(db, setup["a"]) if e.kind == "transfer_client_comment"]
     assert ev and ev[0].comment == "Привезли 1 штуку, а не 2"

@@ -90,7 +90,7 @@ async def test_supplier_flow_in_bot_and_api(api, db, setup, tg, notifier):  # no
 
     client = user(CLIENT_TG)
     await client.say("🕓 Мои заявки")
-    assert "Владелец покупает у вас товар" in "\n".join(session.texts(CLIENT_TG))
+    assert "Покупка у вас товара" in "\n".join(session.texts(CLIENT_TG))
     assert f"t:ok:{tid}" in session.buttons()
     await client.press(f"t:ok:{tid}")
     assert "отдали товар" in session.texts(CLIENT_TG)[-1]
@@ -164,7 +164,7 @@ async def test_client_gives_goods_and_money_in_bot(api, db, setup, tg, notifier)
     assert "Akkum 80a" in session.texts(CLIENT_TG)[-1]
     await client.press("g:send")
     await client.say("привёз сегодня")
-    assert "Отправлено владельцу" in session.texts(CLIENT_TG)[-1]
+    assert "Отправлено: покупка" in session.texts(CLIENT_TG)[-1]
 
     t = transfers.list_transfers(db, a, "pending")[0]
     assert t.created_by == "client" and t.direction == "in" and t.awaiting == "owner"

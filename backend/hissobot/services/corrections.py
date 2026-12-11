@@ -82,7 +82,7 @@ def correct_payment(db: Session, owner: Owner, payment_id: int, password: str, a
     _post_diff(db, p.client_id, [f"payment:{p.id}"], f"fix:payment:{p.id}:", {cur: -a})
     add_history(db, p.client_id, "payment_corrected", "owner",
                 f"Владелец исправил оплату №{p.id}: {old} → {fmt_money(a, cur)}", clean_comment(comment), "payment", p.id,
-                text_uz=f"Egasi to‘lov №{p.id} ni tuzatdi: {fmt_money(a, cur, 'uz')}")
+                text_uz=f"To‘lov №{p.id} tuzatildi: {fmt_money(a, cur, 'uz')}")
     db.commit()
     return p
 
@@ -104,7 +104,7 @@ def correct_payout(db: Session, owner: Owner, payout_id: int, password: str, amo
     _post_diff(db, p.client_id, [f"payout:{p.id}"], f"fix:payout:{p.id}:", {cur: a})
     add_history(db, p.client_id, "payout_corrected", "owner",
                 f"Владелец исправил «отдал деньги» №{p.id}: {old} → {fmt_money(a, cur)}", clean_comment(comment),
-                "payout", p.id, text_uz=f"Egasi pul berish №{p.id} ni tuzatdi: {fmt_money(a, cur, 'uz')}")
+                "payout", p.id, text_uz=f"Pul berish №{p.id} tuzatildi: {fmt_money(a, cur, 'uz')}")
     db.commit()
     return p
 
@@ -166,6 +166,6 @@ def correct_transfer(db: Session, owner: Owner, transfer_id: int, password: str,
     add_history(db, t.client_id, "transfer_corrected", "owner",
                 f"Владелец исправил {name} №{t.id}: " + "; ".join(notes) + f". Итого {totals_text(t.items)}",
                 clean_comment(comment), "transfer", t.id,
-                text_uz=f"Egasi №{t.id} ni tuzatdi. Jami {totals_text(t.items, 'uz')}")
+                text_uz=f"№{t.id} tuzatildi. Jami {totals_text(t.items, 'uz')}")
     db.commit()
     return t
