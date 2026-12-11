@@ -27,7 +27,7 @@ from hissobot.errors import DomainError
 from hissobot.models import Client
 from hissobot.money import fmt_money, fmt_qty
 from hissobot.services import auth, clients, ledger, payments, payouts, reports, returns, stock, transfers
-from hissobot.services.comments import add_decision_comment
+from hissobot.services.comments import add_client_comment, add_decision_comment
 from hissobot.services.holdings import client_holdings
 from hissobot.services.notify import Notifier
 
@@ -200,6 +200,10 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
                                                              client_id if role == "client" else None))
                 await notifier.comment_added(f"{ref_type}:{rid}")
                 await msg.answer(t(lang, "comment_saved"), reply_markup=menu)
+            elif action == "client_cmt" and role == "client" and comment:
+                await in_db(lambda db: add_client_comment(db, data["ref_type"], data["id"], client_id, comment))
+                await notifier.comment_added(f"client_{data['ref_type']}:{data['id']}")
+                await msg.answer(t(lang, "pending_comment_sent"), reply_markup=menu)
             elif action == "cmt":
                 await msg.answer(t(lang, "no_comment"), reply_markup=menu)
             elif action == "pay_new" and role == "client":
@@ -229,6 +233,9 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         need = "client" if kind in ("t", "o") else "owner"
         if role != need:
             await cb.answer(t(lang, "no_access"), show_alert=True)
+            return
+        if need == "client" and not ok:  # клиент не отказывается — только подтверждает или комментирует
+            await cb.answer(t(lang, "no_refuse"), show_alert=True)
             return
         try:
             if kind == "t":
@@ -285,6 +292,18 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         await cb.answer()
 
     # ---------- изменение сделки до подтверждения ----------
+
+    @r.callback_query(F.data.regexp(r"^cm:(transfer|payout|payment):\d+$"))
+    async def c_comment(cb: CallbackQuery, state: FSMContext):
+        role, _, lang = await who3(cb.from_user.id)
+        if role != "client":
+            await cb.answer(t(lang, "no_access"), show_alert=True)
+            return
+        _, ref, sid = cb.data.split(":")
+        await state.set_state(Flow.comment)
+        await state.update_data(action="client_cmt", ref_type=ref, id=int(sid))
+        await cb.answer()
+        await cb.message.answer(t(lang, "ask_pending_comment"), reply_markup=cancel_kb(lang))
 
     @r.callback_query(F.data.regexp(r"^te:\d+$"))
     async def c_edit(cb: CallbackQuery, state: FSMContext):

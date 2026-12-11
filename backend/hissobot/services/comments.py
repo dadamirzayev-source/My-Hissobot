@@ -50,3 +50,29 @@ def add_decision_comment(db: Session, ref_type: str, ref_id: int, comment: str |
                     text_uz="Qarorga izoh")
     db.commit()
     return obj
+
+
+CLIENT_REFS = {"transfer": Transfer, "payout": Payout, "payment": PaymentRequest}
+
+
+def add_client_comment(db: Session, ref_type: str, ref_id: int, client_id: int, comment: str | None):
+    """Комментарий клиента к сделке без решения (клиент не отказывается — пишет, с чем не согласен).
+    Сохраняется в истории; владелец получает уведомление."""
+    model = CLIENT_REFS.get(ref_type)
+    if model is None:
+        raise DomainError("Неизвестная запись")
+    comment = clean_comment(comment)
+    if not comment:
+        raise DomainError("Комментарий пустой")
+    obj = db.get(model, ref_id)
+    if obj is None:
+        raise NotFound("Запись не найдена")
+    if obj.client_id != client_id:
+        raise Forbidden("Это не ваша запись")
+    names = {"transfer": "сделке", "payout": "выдаче денег", "payment": "оплате"}
+    names_uz = {"transfer": "bitim", "payout": "pul berish", "payment": "to‘lov"}
+    add_history(db, obj.client_id, f"{ref_type}_client_comment", "client",
+                f"Комментарий клиента к {names[ref_type]} №{ref_id}", comment, ref_type, ref_id,
+                text_uz=f"Mijozning izohi ({names_uz[ref_type]} №{ref_id})")
+    db.commit()
+    return obj

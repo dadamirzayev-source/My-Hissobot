@@ -42,8 +42,9 @@ def transfer_for_client(db, t, lang: str = "ru") -> str:
 
 
 def transfer_buttons(t, lang: str = "ru"):
-    yes, no = ("btn_gave", "btn_not_gave") if t.direction == "in" else ("btn_received", "btn_refuse")
-    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, no), f"t:no:{t.id}")], [(tr(lang, "btn_edit"), f"te:{t.id}")])
+    yes = "btn_gave" if t.direction == "in" else "btn_received"
+    return kb([(tr(lang, yes), f"t:ok:{t.id}"), (tr(lang, "btn_comment"), f"cm:transfer:{t.id}")],
+              [(tr(lang, "btn_edit"), f"te:{t.id}")])
 
 
 def transfer_for_owner(db, t) -> str:
@@ -64,7 +65,7 @@ def payout_for_client(p, lang: str = "ru") -> str:
 
 
 def payout_buttons(p, lang: str = "ru"):
-    return kb([(tr(lang, "btn_got_money"), f"o:ok:{p.id}"), (tr(lang, "btn_not_got"), f"o:no:{p.id}")])
+    return kb([(tr(lang, "btn_got_money"), f"o:ok:{p.id}"), (tr(lang, "btn_comment"), f"cm:payout:{p.id}")])
 
 
 def _lang(c) -> str:
@@ -164,11 +165,12 @@ class TelegramNotifier(Notifier):
             key = "pay_recorded" if p.created_by == "owner" else (
                 "pay_approved" if p.status == "approved" else "pay_rejected")
             head = tr(lang, key, amount=amount, id=p.id)
+            markup = kb([(tr(lang, "btn_comment"), f"cm:payment:{p.id}")]) if p.created_by == "owner" else None
             return c.telegram_id, (f"{head}{tx.comment_line(tr(lang, 'label_owner_comment'), p.owner_comment)}\n\n"
-                                   f"{tr(lang, 'your_balance')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}")
+                                   f"{tr(lang, 'your_balance')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}"), markup
 
-        chat, text = await in_db(build)
-        await self._send(chat, text)
+        chat, text, markup = await in_db(build)
+        await self._send(chat, text, markup)
 
     async def return_created(self, return_id: int) -> None:
         text = await in_db(lambda db: return_for_owner(db, returns.get(db, return_id)))
@@ -274,6 +276,16 @@ class TelegramNotifier(Notifier):
                 c = db.get(Client, t.client_id)
                 what = "покупке" if t.direction == "in" else "передаче"
                 return None, f"💬 Клиент <b>{tx.e(c.name)}</b> о {what} №{t.id}: <i>{tx.e(t.client_comment)}</i>"
+            if kind.startswith("client_"):  # комментарий клиента без решения
+                ref, cid_ = kind[7:], None
+                ev_text = {"transfer": "сделке", "payout": "выдаче денег", "payment": "оплате"}[ref]
+                obj = (transfers.get_transfer(db, rid) if ref == "transfer" else
+                       payouts.get(db, rid) if ref == "payout" else payments.get(db, rid))
+                c = db.get(Client, obj.client_id)
+                from hissobot.services.reports import history
+                last = next((e.comment for e in history(db, c.id, 20) if e.ref_type == ref and e.ref_id == rid
+                             and e.kind == f"{ref}_client_comment"), "")
+                return cid_, f"💬 Клиент <b>{tx.e(c.name)}</b> о {ev_text} №{rid}: <i>{tx.e(last)}</i>"
             if kind == "payout":
                 p = payouts.get(db, rid)
                 c = db.get(Client, p.client_id)

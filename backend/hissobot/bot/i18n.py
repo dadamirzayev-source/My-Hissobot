@@ -188,6 +188,13 @@ T: dict[str, dict[str, str]] = {
                             "uz": "❌ Egasi tuzatishingizni rad etdi, bitim yopildi: {name}"},
     "wait_owner": {"ru": "⏳ Ждёт подтверждения владельца (вы изменили сделку)",
                    "uz": "⏳ Egasi tasdig‘ini kutmoqda (siz bitimni o‘zgartirdingiz)"},
+    # клиент не отказывается — только подтверждает или комментирует
+    "btn_comment": {"ru": "💬 Комментарий", "uz": "💬 Izoh"},
+    "ask_pending_comment": {"ru": "Напишите комментарий одним сообщением — владелец его получит.",
+                            "uz": "Izohni bitta xabarda yozing — egasi uni oladi."},
+    "pending_comment_sent": {"ru": "💬 Комментарий отправлен владельцу.", "uz": "💬 Izoh egasiga yuborildi."},
+    "no_refuse": {"ru": "Отказ недоступен. Если не согласны — оставьте комментарий.",
+                  "uz": "Rad etib bo‘lmaydi. Rozi bo‘lmasangiz — izoh qoldiring."},
 }
 
 LANGS = ("ru", "uz")
