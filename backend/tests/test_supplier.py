@@ -123,3 +123,17 @@ def test_manual_purchase_items_are_remembered_per_client(api, db, setup):
     assert [(x["name"], x["price"], x["currency"]) for x in got] == [("Ваза", "4.50", "USD")]  # последняя цена
     assert api.get(f"/api/clients/{b}/items?direction=in").json() == []  # другому клиенту не видно
     assert all(p["name"] != "Ваза" for p in api.get("/api/products").json())  # в каталог не попадает
+
+
+def test_purchase_in_uzs_goes_to_uzs_as_our_debt(db, setup):
+    from decimal import Decimal as D
+    from hissobot.services import ledger, transfers
+    a = setup["a"]
+    t = transfers.create_transfer(db, a, [
+        {"name": "Akkum 70a", "qty": "3", "price": "400000", "currency": "UZS"},
+        {"name": "Akkum 80a", "qty": "2", "price": "500000", "currency": "UZS"},
+        {"name": "Akkum 100a", "qty": "3", "price": "600000", "currency": "UZS"}], direction="in")
+    assert ledger.balance(db, a)["UZS"] == D("0") and ledger.balance(db, a)["USD"] == D("0")  # до подтверждения
+    transfers.client_decide(db, t.id, a, True)
+    bal = ledger.balance(db, a)
+    assert bal["UZS"] == D("-4000000") and bal["USD"] == D("0")

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'dec.dart';
+import 'format.dart';
 import 'theme.dart';
 
 void showError(BuildContext context, Object e) {
@@ -151,4 +152,24 @@ class NumberField extends StatelessWidget {
 String? numOrNull(TextEditingController c) {
   final d = Dec.tryParse(c.text);
   return d?.toApi();
+}
+
+
+/// Сумма в долларах подозрительно большая — скорее всего, перепутали со сумами.
+/// Возвращает true, если можно продолжать.
+Future<bool> checkBigUsd(BuildContext context, Map<String, Dec> totals) async {
+  final usd = totals['USD'];
+  if (usd == null || !(usd > Dec.parse('50000'))) return true;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Точно доллары?'),
+      content: Text('Сумма ${money(usd.toApi(), 'USD')} — в долларах.\nЕсли это сумы, нажмите «Исправить» и выберите UZS.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Исправить')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Да, доллары')),
+      ],
+    ),
+  );
+  return ok == true;
 }

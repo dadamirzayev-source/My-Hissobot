@@ -218,6 +218,7 @@ class _TransferScreenState extends State<TransferScreen> {
       showError(context, ApiError('Добавьте хотя бы один товар'));
       return;
     }
+    if (!await checkBigUsd(context, _totals) || !mounted) return;
     setState(() => _busy = true);
     final items = [
       for (final l in _lines)

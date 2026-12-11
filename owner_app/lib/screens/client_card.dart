@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
 import '../theme.dart';
+import '../dec.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'clients.dart';
@@ -121,6 +122,7 @@ class _ClientCardState extends State<ClientCard> {
       ),
     );
     if (ok != true || !mounted) return;
+    if (!await checkBigUsd(context, {cur: Dec.parse(amount.text)}) || !mounted) return;
     final r = await guard(context, () => Api.i.post('/api/clients/${widget.id}/${payout ? 'payouts' : 'payments'}',
         {'amount': numOrNull(amount) ?? '', 'currency': cur, 'comment': comment.text}));
     if (r != null && mounted) {
