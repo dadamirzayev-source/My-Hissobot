@@ -79,6 +79,38 @@ def create_request(db: Session, client_id: int, items: list[dict], comment: str 
     return r
 
 
+def client_edit(db: Session, return_id: int, client_id: int, item_id: int, qty) -> ReturnRequest:
+    """Клиент меняет количество в своей заявке на возврат, пока владелец её не принял."""
+    q = to_qty(qty)
+    if q <= 0:
+        raise DomainError("Количество должно быть больше нуля")
+    lock_client(db, client_id)
+    r = _lock(db, return_id)
+    if r.client_id != client_id:
+        db.rollback()
+        raise Forbidden("Это не ваша заявка")
+    if r.status != "pending":
+        db.rollback()
+        raise DomainError("Заявка уже обработана — изменить нельзя")
+    i = next((x for x in r.items if x.id == int(item_id)), None)
+    if i is None:
+        db.rollback()
+        raise NotFound("Строка заявки не найдена")
+    h = {x.transfer_item_id: x for x in client_holdings(db, client_id)}.get(i.transfer_item_id)
+    limit = (h.returnable if h else ZERO) + Decimal(i.qty)
+    if q > limit:
+        db.rollback()
+        raise DomainError(f"Можно вернуть не больше {fmt_qty(limit)}")
+    old = fmt_qty(i.qty)
+    i.qty, i.line_total = q, line_total(q, Decimal(i.unit_price))
+    add_history(db, client_id, "return_edited", "client",
+                f"Клиент изменил заявку на возврат №{r.id}: {i.transfer_item.product_name} {old} → {fmt_qty(q)}",
+                None, "return", r.id,
+                text_uz=f"Mijoz qaytarish arizasi №{r.id} ni o‘zgartirdi: {i.transfer_item.product_name} {fmt_qty(q)}")
+    db.commit()
+    return r
+
+
 def describe(r: ReturnRequest, holdings: dict | None = None) -> str:
     parts = []
     for i in r.items:

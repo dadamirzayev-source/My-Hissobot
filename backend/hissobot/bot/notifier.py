@@ -188,6 +188,16 @@ class TelegramNotifier(Notifier):
         chat, text = await in_db(build)
         await self._send(chat, text)
 
+    async def payment_edited(self, payment_id: int) -> None:
+        text = await in_db(lambda db: payment_for_owner(db, payments.get(db, payment_id)))
+        await self._owners("✏️ <b>Клиент изменил заявку</b>\n\n" + text,
+                           kb([("✅ Подтвердить", f"p:ok:{payment_id}"), ("❌ Отклонить", f"p:no:{payment_id}")]))
+
+    async def return_edited(self, return_id: int) -> None:
+        text = await in_db(lambda db: return_for_owner(db, returns.get(db, return_id)))
+        await self._owners("✏️ <b>Клиент изменил заявку</b>\n\n" + text,
+                           kb([("✅ Принять", f"r:ok:{return_id}"), ("❌ Отклонить", f"r:no:{return_id}")]))
+
     async def transfer_edited(self, transfer_id: int) -> None:
         def build(db):
             t = transfers.get_transfer(db, transfer_id)

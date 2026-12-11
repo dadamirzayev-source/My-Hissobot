@@ -16,6 +16,8 @@ class Notifier:
     async def payout_cancelled(self, payout_id: int) -> None: ...
     async def transfer_edited(self, transfer_id: int) -> None: ...  # кто-то изменил сделку до подтверждения
     async def transfer_owner_decided(self, transfer_id: int) -> None: ...  # владелец решил по правке клиента
+    async def payment_edited(self, payment_id: int) -> None: ...  # клиент изменил свою заявку на оплату
+    async def return_edited(self, return_id: int) -> None: ...  # клиент изменил свою заявку на возврат
     async def comment_added(self, ref: str) -> None: ...  # ref = 'payment:5'
 
 

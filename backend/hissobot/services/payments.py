@@ -103,6 +103,28 @@ def client_cancel(db: Session, payment_id: int, client_id: int) -> Decision:
     return Decision(p, True)
 
 
+def client_edit(db: Session, payment_id: int, client_id: int, amount) -> PaymentRequest:
+    """Клиент меняет сумму своей заявки, пока владелец её не подтвердил."""
+    a = _amount(amount)
+    p = _lock(db, payment_id)
+    if p.client_id != client_id or p.created_by != "client":
+        db.rollback()
+        raise Forbidden("Изменить можно только свою заявку")
+    if p.status != "pending":
+        db.rollback()
+        raise DomainError("Заявка уже обработана — изменить нельзя")
+    if a == Decimal(p.amount):
+        db.rollback()
+        raise DomainError("Сумма не изменилась")
+    old = fmt_money(p.amount, p.currency)
+    p.amount = a
+    add_history(db, p.client_id, "payment_edited", "client",
+                f"Клиент изменил заявку на оплату №{p.id}: {old} → {fmt_money(a, p.currency)}", None, "payment", p.id,
+                text_uz=f"Mijoz to‘lov arizasi №{p.id} ni o‘zgartirdi: {fmt_money(a, p.currency, 'uz')}")
+    db.commit()
+    return p
+
+
 def get(db: Session, payment_id: int, client_id: int | None = None) -> PaymentRequest:
     p = db.get(PaymentRequest, payment_id)
     if p is None or (client_id is not None and p.client_id != client_id):

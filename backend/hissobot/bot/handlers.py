@@ -68,6 +68,8 @@ class Flow(StatesGroup):
     comment = State()
     pay_amount = State()
     ret_qty = State()
+    edit_pay = State()
+    edit_ret = State()
     new_password = State()
 
 
@@ -468,10 +470,137 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
         for text, markup in asks:
             await m.answer(text, reply_markup=markup)
         for p in pend["payments"]:
+            btns = [(t(lang, "btn_cancel_req"), f"cp:{p.id}")]
+            if p.created_by == "client":
+                btns.insert(0, (t(lang, "btn_edit_req"), f"ep:{p.id}"))
             await m.answer(t(lang, "req_payment", id=p.id, amount=fmt_money(p.amount, p.currency, lang)),
-                           reply_markup=kb([(t(lang, "btn_cancel_req"), f"cp:{p.id}")]))
+                           reply_markup=kb(btns))
         for rr in pend["returns"]:
-            await m.answer(t(lang, "req_return", id=rr.id), reply_markup=kb([(t(lang, "btn_cancel_req"), f"cr:{rr.id}")]))
+            await m.answer(t(lang, "req_return", id=rr.id),
+                           reply_markup=kb([(t(lang, "btn_edit_req"), f"er:{rr.id}"), (t(lang, "btn_cancel_req"), f"cr:{rr.id}")]))
+
+    # ---------- клиент меняет свою заявку, пока владелец не решил ----------
+
+    @r.callback_query(F.data.regexp(r"^ep:\d+$"))
+    async def c_edit_pay(cb: CallbackQuery, state: FSMContext):
+        role, cid, lang = await who3(cb.from_user.id)
+        if role != "client":
+            await cb.answer(t(lang, "no_access"), show_alert=True)
+            return
+        pid = int(cb.data[3:])
+
+        def f(db):
+            p = payments.get(db, pid, cid)
+            return p.status, p.created_by, fmt_money(p.amount, p.currency, lang)
+
+        try:
+            status, by, amount = await in_db(f)
+        except DomainError as err:
+            await cb.answer(err.message, show_alert=True)
+            return
+        if status != "pending" or by != "client":
+            await cb.answer(t(lang, "req_already"), show_alert=True)
+            return
+        await state.set_state(Flow.edit_pay)
+        await state.update_data(pid=pid)
+        await cb.message.answer(t(lang, "ask_new_amount", amount=amount), reply_markup=cancel_kb(lang))
+        await cb.answer()
+
+    @r.message(Flow.edit_pay, F.text, ~F.text.in_(BUTTONS))
+    async def c_edit_pay_amount(m: Message, state: FSMContext):
+        from hissobot.money import money
+        _, cid, lang = await who3(m.from_user.id)
+        try:
+            amount = money(m.text, "Сумма")
+            if amount <= 0:
+                raise DomainError("Сумма должна быть больше нуля")
+        except DomainError:
+            await m.answer(t(lang, "bad_amount"), reply_markup=cancel_kb(lang))
+            return
+        pid = (await state.get_data())["pid"]
+        await state.clear()
+        try:
+            await in_db(lambda db: payments.client_edit(db, pid, cid, amount))
+        except DomainError as err:
+            await m.answer(err.message, reply_markup=client_menu(lang))
+            return
+        await notifier.payment_edited(pid)
+        await m.answer(t(lang, "req_edited", id=pid), reply_markup=client_menu(lang))
+
+    async def ask_ret_qty(msg: Message, state: FSMContext, cid: int, lang: str, rid: int, item_id: int):
+        def f(db):
+            r_ = returns.get(db, rid, cid)
+            i = next(x for x in r_.items if x.id == item_id)
+            h = next((h for h in client_holdings(db, cid) if h.transfer_item_id == i.transfer_item_id), None)
+            limit = (h.returnable if h else 0) + i.qty
+            return i.transfer_item.product_name, fmt_qty(i.qty), fmt_qty(limit)
+
+        name, cur, limit = await in_db(f)
+        await state.set_state(Flow.edit_ret)
+        await state.update_data(rid=rid, item_id=item_id)
+        await msg.answer(t(lang, "ask_new_qty", name=tx.e(name), qty=cur, max=limit), reply_markup=cancel_kb(lang))
+
+    @r.callback_query(F.data.regexp(r"^er:\d+$"))
+    async def c_edit_ret(cb: CallbackQuery, state: FSMContext):
+        role, cid, lang = await who3(cb.from_user.id)
+        if role != "client":
+            await cb.answer(t(lang, "no_access"), show_alert=True)
+            return
+        rid = int(cb.data[3:])
+
+        def f(db):
+            r_ = returns.get(db, rid, cid)
+            return r_.status, [(i.id, f"{i.transfer_item.product_name[:28]} × {fmt_qty(i.qty)}") for i in r_.items]
+
+        try:
+            status, lines = await in_db(f)
+        except DomainError as err:
+            await cb.answer(err.message, show_alert=True)
+            return
+        if status != "pending":
+            await cb.answer(t(lang, "req_already"), show_alert=True)
+            return
+        await cb.answer()
+        if len(lines) == 1:
+            await ask_ret_qty(cb.message, state, cid, lang, rid, lines[0][0])
+            return
+        rows = [[(label, f"erl:{rid}:{iid}")] for iid, label in lines]
+        rows.append([(t(lang, "btn_cancel"), "cancel")])
+        await cb.message.answer(t(lang, "which_line"), reply_markup=kb(*rows))
+
+    @r.callback_query(F.data.regexp(r"^erl:\d+:\d+$"))
+    async def c_edit_ret_line(cb: CallbackQuery, state: FSMContext):
+        role, cid, lang = await who3(cb.from_user.id)
+        if role != "client":
+            await cb.answer(t(lang, "no_access"), show_alert=True)
+            return
+        _, rid, iid = cb.data.split(":")
+        await cb.answer()
+        try:
+            await ask_ret_qty(cb.message, state, cid, lang, int(rid), int(iid))
+        except (DomainError, StopIteration):
+            await cb.message.answer(t(lang, "req_already"))
+
+    @r.message(Flow.edit_ret, F.text, ~F.text.in_(BUTTONS))
+    async def c_edit_ret_qty(m: Message, state: FSMContext):
+        from hissobot.money import qty as to_qty
+        _, cid, lang = await who3(m.from_user.id)
+        try:
+            q = to_qty(m.text)
+            if q <= 0:
+                raise DomainError("Количество должно быть больше нуля")
+        except DomainError:
+            await m.answer(t(lang, "bad_qty"), reply_markup=cancel_kb(lang))
+            return
+        data = await state.get_data()
+        try:
+            await in_db(lambda db: returns.client_edit(db, data["rid"], cid, data["item_id"], q))
+        except DomainError as err:
+            await m.answer(err.message, reply_markup=cancel_kb(lang))
+            return
+        await state.clear()
+        await notifier.return_edited(data["rid"])
+        await m.answer(t(lang, "req_edited", id=data["rid"]), reply_markup=client_menu(lang))
 
     @r.callback_query(F.data.regexp(r"^c(p|r):\d+$"))
     async def c_cancel_req(cb: CallbackQuery):

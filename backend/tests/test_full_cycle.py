@@ -384,3 +384,59 @@ async def test_client_cannot_refuse_only_confirm_or_comment(api, db, tg, setup, 
     assert ev and ev[0].comment == "Привезли 1 штуку, а не 2"
     db.expire_all()
     assert transfers.get_transfer(db, tr["id"]).status == "pending"  # сделка ждёт дальше
+
+
+async def test_client_edits_own_requests_until_owner_decides(api, db, tg, setup, notifier):
+    """Клиент может изменить свою заявку на оплату или возврат, пока владелец её не подтвердил."""
+    from hissobot.errors import DomainError
+    from hissobot.services import payments, returns, transfers
+
+    session, user = tg
+    from .conftest import CLIENT_TG
+
+    a, b = setup["a"], setup["b"]
+    client = user(CLIENT_TG)
+    # оплата: клиент меняет сумму через бота
+    p = payments.create_request(db, a, "10", "USD")
+    await client.say("🕓 Мои заявки")
+    assert f"ep:{p.id}" in session.buttons()
+    await client.press(f"ep:{p.id}")
+    await client.say("15")
+    db.expire_all()
+    assert payments.get(db, p.id).amount == D("15")
+    assert ("payment_edited", p.id) in notifier.events
+    assert "изменена" in session.texts(CLIENT_TG)[-1]
+    # чужой клиент изменить не может
+    with pytest.raises(DomainError):
+        payments.client_edit(db, p.id, b, "20")
+    # после подтверждения — нельзя
+    payments.owner_decide(db, p.id, True)
+    with pytest.raises(DomainError):
+        payments.client_edit(db, p.id, a, "20")
+    db.rollback()
+
+    # возврат: товар на руках, клиент просит вернуть 2, потом меняет на 3; больше 5 нельзя
+    tr = transfers.create_transfer(db, a, [{"product_id": setup["cup"], "qty": "5"}])
+    transfers.client_decide(db, tr.id, a, True)
+    tid = transfers.get_transfer(db, tr.id).items[0].id
+    rr = returns.create_request(db, a, [{"transfer_item_id": tid, "qty": "2"}])
+    await client.say("🕓 Мои заявки")
+    assert f"er:{rr.id}" in session.buttons()
+    await client.press(f"er:{rr.id}")
+    assert "не больше 5" in session.texts(CLIENT_TG)[-1]
+    await client.say("6")
+    assert "не больше 5" in session.texts(CLIENT_TG)[-1]
+    await client.say("3")
+    db.expire_all()
+    assert returns.get(db, rr.id).items[0].qty == D("3")
+    assert ("return_edited", rr.id) in notifier.events
+    with pytest.raises(DomainError):
+        returns.client_edit(db, rr.id, b, rr.items[0].id, "1")
+    db.rollback()
+    returns.owner_decide(db, rr.id, True)
+    with pytest.raises(DomainError):
+        returns.client_edit(db, rr.id, a, rr.items[0].id, "1")
+    db.rollback()
+    hist = [e.text for e in reports.history(db, a)]
+    assert any("Клиент изменил заявку на оплату" in x for x in hist)
+    assert any("Клиент изменил заявку на возврат" in x for x in hist)
