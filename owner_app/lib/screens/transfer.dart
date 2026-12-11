@@ -42,8 +42,11 @@ class _TransferScreenState extends State<TransferScreen> {
     final prices = Api.i
         .get('/api/clients/${widget.clientId}/prices?direction=$_dir')
         .then<dynamic>((v) => v, onError: (_) => <String, dynamic>{});
+    final mine = Api.i
+        .get('/api/clients/${widget.clientId}/items?direction=$_dir')
+        .then<dynamic>((v) => v, onError: (_) => <dynamic>[]);
     final products = await Api.i.get('/api/products');
-    return [products, await prices];
+    return [products, await prices, await mine];
   }
   final _lines = <_Line>[];
   final _comment = TextEditingController();
@@ -65,14 +68,16 @@ class _TransferScreenState extends State<TransferScreen> {
       _lines.where((l) => l.productId == productId).fold(Dec.zero, (s, l) => s + l.qty);
 
   /// Окно строки: количество и цена (и название — для товара не из каталога).
-  Future<_Line?> _editLine({Map? product, Dec? agreed, _Line? line}) async {
+  /// preset — товар из личного списка клиента (раньше вписан вручную): название и прошлая цена уже заполнены.
+  Future<_Line?> _editLine({Map? product, Dec? agreed, _Line? line, Map? preset}) async {
     final free = product == null && line?.productId == null;
-    final name = TextEditingController(text: line?.name ?? '');
+    final name = TextEditingController(text: line?.name ?? preset?['name'] ?? '');
+    final last = preset != null ? Dec.parse(preset['price']) : null;
     final qtyC = TextEditingController(text: line != null ? qty(line.qty.toApi()) : '');
     final std = line?.standard ?? (product != null ? _standard(product) : null);
     final priceC = TextEditingController(
-        text: (line?.price ?? agreed ?? std)?.toApi().replaceAll('.', ',') ?? '');
-    var cur = line?.currency ?? product?['currency'] ?? 'USD';
+        text: (line?.price ?? agreed ?? std ?? last)?.toApi().replaceAll('.', ',') ?? '');
+    var cur = line?.currency ?? product?['currency'] ?? preset?['currency'] ?? 'USD';
     String? err;
     final title = line?.name ?? product?['name'] ?? 'Товар не из каталога';
     return showModalBottomSheet<_Line>(
@@ -157,6 +162,11 @@ class _TransferScreenState extends State<TransferScreen> {
                     : 'Стандартная цена: ${money(std.toApi(), cur)}',
                     style: TextStyle(color: changed ? AppColors.orange : AppColors.muted, fontSize: 13)),
               ],
+              if (last != null) ...[
+                const SizedBox(height: 6),
+                Text('Прошлая цена: ${money(last.toApi(), cur)}',
+                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+              ],
               if (err != null) ...[
                 const SizedBox(height: 6),
                 Text(err!, style: const TextStyle(color: AppColors.red)),
@@ -177,6 +187,11 @@ class _TransferScreenState extends State<TransferScreen> {
   Future<void> _add(Map p, Map agreed) async {
     final a = agreed['${p['id']}'];
     final l = await _editLine(product: p, agreed: a == null ? null : Dec.parse(a));
+    if (l != null) setState(() => _lines.add(l));
+  }
+
+  Future<void> _addPreset(Map it) async {
+    final l = await _editLine(preset: it);
     if (l != null) setState(() => _lines.add(l));
   }
 
@@ -230,6 +245,7 @@ class _TransferScreenState extends State<TransferScreen> {
         builder: (data) {
           final products = (data[0] as List).where((p) => p['is_active'] != false).toList();
           final agreed = data[1] as Map;
+          final mine = (data[2] as List).where((x) => x['name'].toString().toLowerCase().contains(_q)).toList();
           final list = products.where((p) => p['name'].toString().toLowerCase().contains(_q)).toList();
           final totals = _totals;
           return Column(children: [
@@ -266,6 +282,18 @@ class _TransferScreenState extends State<TransferScreen> {
                     onPressed: _addFree,
                   ),
                 ),
+                if (mine.isNotEmpty)
+                  Section(widget.purchase ? 'Раньше покупал у этого клиента' : 'Раньше вписывал вручную',
+                      icon: Icons.history_rounded, iconColor: AppColors.purple, [
+                    for (final it in mine)
+                      ListTile(
+                        dense: true,
+                        onTap: () => _addPreset(it),
+                        title: Text(it['name']),
+                        subtitle: Text('прошлая цена ${money(it['price'], it['currency'])}'),
+                        trailing: const Icon(Icons.add_circle_outline, color: AppColors.accentLight),
+                      ),
+                  ]),
                 if (list.isEmpty)
                   const Padding(padding: EdgeInsets.all(16), child: Text('В каталоге ничего не найдено', textAlign: TextAlign.center)),
                 for (final p in list)

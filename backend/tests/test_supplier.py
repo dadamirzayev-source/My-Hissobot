@@ -111,3 +111,15 @@ async def test_supplier_flow_in_bot_and_api(api, db, setup, tg, notifier):  # no
     assert card["balance"]["USD"] == "0.00"
     assert any(e["comment"] == "Всё верно" for e in card["history"])
     assert api.get(f"/api/payouts?client_id={a}").json()[0]["status"] == "confirmed"
+
+
+def test_manual_purchase_items_are_remembered_per_client(api, db, setup):
+    a, b = setup["a"], setup["b"]
+    item = {"name": "Ваза", "unit": "шт", "qty": "3", "price": "4", "currency": "USD"}
+    t1 = api.post("/api/transfers", json={"client_id": a, "direction": "in", "items": [item]}).json()
+    transfers.client_decide(db, t1["id"], a, True)
+    api.post("/api/transfers", json={"client_id": a, "direction": "in", "items": [{**item, "price": "4.5"}]})
+    got = api.get(f"/api/clients/{a}/items?direction=in").json()
+    assert [(x["name"], x["price"], x["currency"]) for x in got] == [("Ваза", "4.50", "USD")]  # последняя цена
+    assert api.get(f"/api/clients/{b}/items?direction=in").json() == []  # другому клиенту не видно
+    assert all(p["name"] != "Ваза" for p in api.get("/api/products").json())  # в каталог не попадает

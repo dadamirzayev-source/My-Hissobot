@@ -241,6 +241,14 @@ def client_prices(client_id: int, direction: str = "out", db: Session = Depends(
     return {str(pid): js.m(v) for pid, v in prices.client_prices(db, client_id, direction).items()}
 
 
+@api.get("/clients/{client_id}/items")
+def client_items(client_id: int, direction: str = "in", db: Session = Depends(get_db)):
+    """Товары не из каталога, которые уже были в сделках с этим клиентом, с последней ценой."""
+    clients.get_client(db, client_id)
+    return [{**x, "price": js.m(x["price"]), "last_at": js.dt(x["last_at"])}
+            for x in prices.recent_free_items(db, client_id, direction)]
+
+
 @api.get("/payouts")
 def payout_list(status: str | None = None, client_id: int | None = None, db: Session = Depends(get_db)):
     names = _names(db)
