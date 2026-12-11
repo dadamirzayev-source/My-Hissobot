@@ -49,9 +49,30 @@ def transfer_buttons(t, lang: str = "ru"):
 def transfer_for_owner(db, t) -> str:
     """Сделка, которую клиент изменил и которую теперь подтверждает владелец."""
     c = db.get(Client, t.client_id)
+    if t.created_by == "client":
+        if t.direction == "in":
+            head = f"📥 <b>Клиент {tx.e(c.name)} отдал вам товар — покупка №{t.id}</b>"
+            tail = "Подтвердите, что получили товар. Сумма уменьшит долг клиента (или вы будете должны ему)."
+        else:
+            head = f"📤 <b>Клиент {tx.e(c.name)} пишет, что получил от вас товар — передача №{t.id}</b>"
+            tail = "Подтвердите, если отдавали. Сумма увеличит долг клиента."
+        return (f"{head}\n\n{tx.items_block(t.items)}\n\nИтого: <b>{totals_text(t.items)}</b>"
+                f"{tx.comment_line('Комментарий клиента', t.client_comment)}\n\n{tail}")
     what = "Покупка" if t.direction == "in" else "Передача"
     return (f"✏️ <b>Клиент {tx.e(c.name)} изменил: {what.lower()} №{t.id}</b>\n\n{tx.items_block(t.items)}\n\n"
             f"Итого: <b>{totals_text(t.items)}</b>\n\nПодтвердите новую версию или отклоните сделку.")
+
+
+def payout_for_owner(db, p) -> str:
+    """«Получил деньги», которое записал клиент."""
+    c = db.get(Client, p.client_id)
+    return (f"📥 <b>Клиент {tx.e(c.name)} пишет, что получил от вас {fmt_money(p.amount, p.currency)}</b> (№{p.id})"
+            f"{tx.comment_line('Комментарий клиента', p.client_comment)}\n\n"
+            f"Подтвердите, если отдавали. Сумма увеличит долг клиента (или уменьшит ваш долг перед ним).")
+
+
+def owner_payout_buttons(p):
+    return kb([("✅ Подтвердить", f"po:ok:{p.id}"), ("❌ Отклонить", f"po:no:{p.id}")])
 
 
 def owner_transfer_buttons(t):
@@ -198,6 +219,35 @@ class TelegramNotifier(Notifier):
         await self._owners("✏️ <b>Клиент изменил заявку</b>\n\n" + text,
                            kb([("✅ Принять", f"r:ok:{return_id}"), ("❌ Отклонить", f"r:no:{return_id}")]))
 
+    async def client_gave_goods(self, transfer_id: int) -> None:
+        def build(db):
+            t = transfers.get_transfer(db, transfer_id)
+            return transfer_for_owner(db, t), owner_transfer_buttons(t)
+
+        text, markup = await in_db(build)
+        await self._owners(text, markup)
+
+    async def client_took_money(self, payout_id: int) -> None:
+        def build(db):
+            p = payouts.get(db, payout_id)
+            return payout_for_owner(db, p), owner_payout_buttons(p)
+
+        text, markup = await in_db(build)
+        await self._owners(text, markup)
+
+    async def payout_owner_decided(self, payout_id: int) -> None:
+        def build(db):
+            p = payouts.get(db, payout_id)
+            c = db.get(Client, p.client_id)
+            lang = _lang(c)
+            key = "owner_gave_money" if p.status == "confirmed" else "owner_not_gave_money"
+            return c.telegram_id, (f"{tr(lang, key, id=p.id, amount=fmt_money(p.amount, p.currency, lang))}"
+                                   f"{tx.comment_line(tr(lang, 'label_owner_comment'), p.owner_comment)}\n\n"
+                                   f"{tr(lang, 'your_balance')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}")
+
+        chat, text = await in_db(build)
+        await self._send(chat, text)
+
     async def corrected(self, ref: str) -> None:
         ref_type, rid = ref.split(":")
 
@@ -241,7 +291,13 @@ class TelegramNotifier(Notifier):
             name = ("Покупка" if t.direction == "in" else "Передача") if lang == "ru" else (
                 "Xarid" if t.direction == "in" else "Tovar berish")
             name = f"{name} №{t.id}"
-            if t.status == "confirmed":
+            if t.created_by == "client":
+                if t.direction == "in":
+                    key = "owner_got_goods" if t.status == "confirmed" else "owner_not_got_goods"
+                else:
+                    key = "owner_gave_goods" if t.status == "confirmed" else "owner_not_gave_goods"
+                text = tr(lang, key, name=name, total=totals_text(t.items, lang))
+            elif t.status == "confirmed":
                 text = tr(lang, "owner_confirmed_edit", name=name, total=totals_text(t.items, lang))
             else:
                 text = tr(lang, "owner_rejected_edit", name=name)

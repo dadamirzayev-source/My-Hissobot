@@ -116,6 +116,46 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
     return t
 
 
+def client_goods(db: Session, client_id: int, items: list[dict], comment: str | None = None,
+                 direction: str = "in") -> Transfer:
+    """Клиент в боте пишет, что отдал владельцу товар (direction='in', покупка у клиента)
+    или получил от владельца товар (direction='out'). Название, штуки, цена за штуку вписаны вручную,
+    склад не меняется. Подтверждает владелец."""
+    if direction not in ("in", "out"):
+        raise DomainError("Неизвестный тип операции")
+    if not items:
+        raise DomainError("Добавьте хотя бы один товар")
+    client = db.get(Client, client_id)
+    if client is None or client.archived:
+        raise NotFound("Клиент не найден")
+    comment = clean_comment(comment)
+    t = Transfer(client_id=client_id, status="pending", direction=direction, awaiting="owner", created_by="client",
+                 client_comment=comment, created_at=now())
+    for it in items:
+        name = (it.get("name") or "").strip()[:200]
+        if not name:
+            raise DomainError("Напишите название товара")
+        q = to_qty(it.get("qty"))
+        if q <= 0:
+            raise DomainError("Количество должно быть больше нуля")
+        price = money(it.get("price"), "Цена")
+        if price < 0:
+            raise DomainError("Цена не может быть отрицательной")
+        t.items.append(TransferItem(product_id=None, product_name=name, unit="шт", qty=q, unit_price=price,
+                                    currency=check_currency(it.get("currency") or "USD"), line_total=line_total(q, price)))
+    db.add(t)
+    db.flush()
+    if direction == "in":
+        text = f"Клиент отдал товар (покупка №{t.id}) на {totals_text(t.items)} — ждёт подтверждения владельца"
+        text_uz = f"Mijoz tovar berdi (xarid №{t.id}), {totals_text(t.items, 'uz')} — egasi tasdig‘ini kutmoqda"
+    else:
+        text = f"Клиент получил товар (передача №{t.id}) на {totals_text(t.items)} — ждёт подтверждения владельца"
+        text_uz = f"Mijoz tovar oldi (№{t.id}), {totals_text(t.items, 'uz')} — egasi tasdig‘ini kutmoqda"
+    add_history(db, client_id, "transfer_created", "client", text, comment, "transfer", t.id, text_uz=text_uz)
+    db.commit()
+    return t
+
+
 def get_transfer(db: Session, transfer_id: int, client_id: int | None = None) -> Transfer:
     t = db.scalars(select(Transfer).options(selectinload(Transfer.items)).where(Transfer.id == transfer_id)).first()
     if t is None or (client_id is not None and t.client_id != client_id):

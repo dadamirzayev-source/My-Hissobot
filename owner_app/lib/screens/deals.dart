@@ -14,7 +14,10 @@ String dealName(Map t) => '${t['direction'] == 'in' ? 'Покупка' : 'Пер
 Future<bool> editDeal(BuildContext context, Map t) async {
   final items = (t['items'] as List).cast<Map>();
   final q = {for (final i in items) i['id']: TextEditingController(text: qty(i['qty']))};
-  final p = {for (final i in items) i['id']: TextEditingController(text: Dec.parse(i['unit_price']).toApi().replaceAll('.', ','))};
+  final p = {
+    for (final i in items)
+      i['id']: TextEditingController(text: Dec.parse(i['unit_price']).toApi().replaceAll('.', ',')),
+  };
   String? err;
   final ok = await showModalBottomSheet<bool>(
     context: context,
@@ -26,51 +29,71 @@ Future<bool> editDeal(BuildContext context, Map t) async {
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Изменить: ${dealName(t).toLowerCase()}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            const Text('После изменения сделку снова подтверждает клиент.',
-                style: TextStyle(color: AppColors.muted, fontSize: 13)),
-            for (final i in items) ...[
-              const SizedBox(height: 12),
-              Text(i['product'], style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Row(children: [
-                Expanded(
-                  child: TextField(controller: q[i['id']], keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Количество, шт', isDense: true)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(controller: p[i['id']], keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: i['currency'])),
-                ),
-              ]),
-            ],
-            if (err != null) ...[
-              const SizedBox(height: 8),
-              Text(err!, style: const TextStyle(color: AppColors.red)),
-            ],
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена'))),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () {
-                    for (final i in items) {
-                      final qq = Dec.tryParse(q[i['id']]!.text);
-                      final pp = Dec.tryParse(p[i['id']]!.text);
-                      if (qq == null || !qq.isPositive || qq != qq.round(0)) return set(() => err = '«${i['product']}»: количество — целое число больше нуля');
-                      if (pp == null || pp.isNegative) return set(() => err = '«${i['product']}»: укажите цену');
-                    }
-                    Navigator.pop(ctx, true);
-                  },
-                  child: const Text('Сохранить'),
-                ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Изменить: ${dealName(t).toLowerCase()}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
               ),
-            ]),
-          ]),
+              const SizedBox(height: 4),
+              const Text(
+                'После изменения сделку снова подтверждает клиент.',
+                style: TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+              for (final i in items) ...[
+                const SizedBox(height: 12),
+                Text(i['product'], style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: q[i['id']],
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Количество, шт', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: p[i['id']],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: i['currency']),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (err != null) ...[const SizedBox(height: 8), Text(err!, style: const TextStyle(color: AppColors.red))],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        for (final i in items) {
+                          final qq = Dec.tryParse(q[i['id']]!.text);
+                          final pp = Dec.tryParse(p[i['id']]!.text);
+                          if (qq == null || !qq.isPositive || qq != qq.round(0)) {
+                            return set(() => err = '«${i['product']}»: количество — целое число больше нуля');
+                          }
+                          if (pp == null || pp.isNegative) return set(() => err = '«${i['product']}»: укажите цену');
+                        }
+                        Navigator.pop(ctx, true);
+                      },
+                      child: const Text('Сохранить'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -78,7 +101,11 @@ Future<bool> editDeal(BuildContext context, Map t) async {
   if (ok != true || !context.mounted) return false;
   final changes = [
     for (final i in items)
-      {'item_id': i['id'], 'qty': Dec.parse(q[i['id']]!.text).toApi(), 'price': Dec.parse(p[i['id']]!.text).round(2).toApi()},
+      {
+        'item_id': i['id'],
+        'qty': Dec.parse(q[i['id']]!.text).toApi(),
+        'price': Dec.parse(p[i['id']]!.text).round(2).toApi(),
+      },
   ];
   final r = await guard(context, () => Api.i.patch('/api/transfers/${t['id']}', {'items': changes}));
   if (r == null || !context.mounted) return false;
@@ -87,10 +114,16 @@ Future<bool> editDeal(BuildContext context, Map t) async {
 }
 
 Future<bool> decideDeal(BuildContext context, Map t, bool approve) async {
-  final c = await askComment(context, '${approve ? 'Подтвердить' : 'Отклонить'} ${dealName(t).toLowerCase()}?',
-      approve ? 'Подтвердить' : 'Отклонить');
+  final c = await askComment(
+    context,
+    '${approve ? 'Подтвердить' : 'Отклонить'} ${dealName(t).toLowerCase()}?',
+    approve ? 'Подтвердить' : 'Отклонить',
+  );
   if (c == null || !context.mounted) return false;
-  final r = await guard(context, () => Api.i.post('/api/transfers/${t['id']}/decision', {'approve': approve, 'comment': c.comment}));
+  final r = await guard(
+    context,
+    () => Api.i.post('/api/transfers/${t['id']}/decision', {'approve': approve, 'comment': c.comment}),
+  );
   if (r == null || !context.mounted) return false;
   showOk(context, r['changed'] == true ? 'Готово' : (r['message'] ?? 'Сделка уже обработана'));
   return true;
@@ -118,54 +151,81 @@ class DealCard extends StatelessWidget {
     }
     return GlassCard(
       padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          IconTile(t['direction'] == 'in' ? Icons.shopping_cart_rounded : Icons.local_shipping_rounded,
-              color: mine ? AppColors.orange : AppColors.accentLight, size: 38),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text('${dealName(t)}${showClient && t['client'] != null ? ' · ${t['client']}' : ''}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              IconTile(
+                t['direction'] == 'in' ? Icons.shopping_cart_rounded : Icons.local_shipping_rounded,
+                color: mine ? AppColors.orange : AppColors.accentLight,
+                size: 38,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${dealName(t)}${showClient && t['client'] != null ? ' · ${t['client']}' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
-        ]),
-        const SizedBox(height: 6),
-        for (final i in t['items'] as List)
-          Text('${i['product']} — ${qty(i['qty'])} шт × ${money(i['unit_price'], i['currency'])} = ${money(i['line_total'], i['currency'])}'),
-        Text('Итого: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 4),
-        Text(mine ? 'Клиент изменил сделку — ждёт вашего подтверждения' : 'Ждёт подтверждения клиента',
-            style: TextStyle(color: mine ? AppColors.orange : AppColors.muted, fontSize: 13)),
-        const SizedBox(height: 8),
-        Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 4, children: [
-          TextButton(
-            onPressed: () async {
-              if (await editDeal(context, t)) onChanged();
-            },
-            child: const Text('Изменить'),
+          const SizedBox(height: 6),
+          for (final i in t['items'] as List)
+            Text(
+              '${i['product']} — ${qty(i['qty'])} шт × ${money(i['unit_price'], i['currency'])} = ${money(i['line_total'], i['currency'])}',
+            ),
+          Text(
+            'Итого: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
-          if (mine) ...[
-            TextButton(
-              onPressed: () async {
-                if (await decideDeal(context, t, false)) onChanged();
-              },
-              child: const Text('Отклонить'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (await decideDeal(context, t, true)) onChanged();
-              },
-              child: const Text('Подтвердить'),
-            ),
-          ] else
-            TextButton(
-              onPressed: () async {
-                if (await cancelDeal(context, t)) onChanged();
-              },
-              child: const Text('Отменить'),
-            ),
-        ]),
-      ]),
+          const SizedBox(height: 4),
+          Text(
+            mine
+                ? (t['created_by'] == 'client'
+                      ? (t['direction'] == 'in'
+                            ? 'Клиент отдал вам товар — подтвердите получение'
+                            : 'Клиент пишет, что получил от вас товар — подтвердите')
+                      : 'Клиент изменил сделку — ждёт вашего подтверждения')
+                : 'Ждёт подтверждения клиента',
+            style: TextStyle(color: mine ? AppColors.orange : AppColors.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton(
+                onPressed: () async {
+                  if (await editDeal(context, t)) onChanged();
+                },
+                child: const Text('Изменить'),
+              ),
+              if (mine) ...[
+                TextButton(
+                  onPressed: () async {
+                    if (await decideDeal(context, t, false)) onChanged();
+                  },
+                  child: const Text('Отклонить'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    if (await decideDeal(context, t, true)) onChanged();
+                  },
+                  child: const Text('Подтвердить'),
+                ),
+              ] else
+                TextButton(
+                  onPressed: () async {
+                    if (await cancelDeal(context, t)) onChanged();
+                  },
+                  child: const Text('Отменить'),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -181,10 +241,10 @@ class _WaitingScreenState extends State<WaitingScreen> {
   late Future<dynamic> _f = _load();
 
   Future<List> _load() => Future.wait([
-        Api.i.get('/api/requests?status=pending'),
-        Api.i.get('/api/transfers?status=pending'),
-        Api.i.get('/api/payouts?status=pending').then<dynamic>((v) => v, onError: (_) => []),
-      ]);
+    Api.i.get('/api/requests?status=pending'),
+    Api.i.get('/api/transfers?status=pending'),
+    Api.i.get('/api/payouts?status=pending').then<dynamic>((v) => v, onError: (_) => []),
+  ]);
 
   Future<void> _refresh() async {
     setState(() => _f = _load());
@@ -201,27 +261,44 @@ class _WaitingScreenState extends State<WaitingScreen> {
         builder: (d) {
           final mine = d[0] as List;
           final theirs = (d[1] as List).where((t) => t['awaiting'] != 'owner').toList();
-          final payouts = d[2] as List;
-          return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-            _header('Ждут вашего подтверждения (${mine.length})', AppColors.orange),
-            if (mine.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Ничего нет', textAlign: TextAlign.center)),
-            for (final r in mine)
-              r['type'] == 'transfer' ? DealCard(r, onChanged: _refresh) : RequestCard(r, onChanged: _refresh),
-            _header('Ждут подтверждения клиента (${theirs.length + payouts.length})', AppColors.accentLight),
-            if (theirs.isEmpty && payouts.isEmpty)
-              const Padding(padding: EdgeInsets.all(16), child: Text('Ничего нет', textAlign: TextAlign.center)),
-            for (final t in theirs) DealCard(t, onChanged: _refresh),
-            for (final p in payouts) PayoutCard(p, onChanged: _refresh),
-          ]);
+          final payouts = (d[2] as List).where((p) => p['created_by'] != 'client').toList();
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              _header('Ждут вашего подтверждения (${mine.length})', AppColors.orange),
+              if (mine.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Ничего нет', textAlign: TextAlign.center),
+                ),
+              for (final r in mine)
+                r['type'] == 'transfer'
+                    ? DealCard(r, onChanged: _refresh)
+                    : r['type'] == 'payout'
+                    ? PayoutCard(r, onChanged: _refresh)
+                    : RequestCard(r, onChanged: _refresh),
+              _header('Ждут подтверждения клиента (${theirs.length + payouts.length})', AppColors.accentLight),
+              if (theirs.isEmpty && payouts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Ничего нет', textAlign: TextAlign.center),
+                ),
+              for (final t in theirs) DealCard(t, onChanged: _refresh),
+              for (final p in payouts) PayoutCard(p, onChanged: _refresh),
+            ],
+          );
         },
       ),
     );
   }
 
   Widget _header(String text, Color color) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-        child: Text(text, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700)),
-      );
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700),
+    ),
+  );
 }
 
 /// Список клиентов с долгом (owes=false) или тех, кому должны вы (owes=true). Итог — в долларах по курсу ЦБ.
@@ -264,31 +341,51 @@ class _DebtScreenState extends State<DebtScreen> {
           for (final c in rows) {
             total = total + inUsd(c['balance']);
           }
-          return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-            GlassCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(children: [
-                Text(money(total.toApi(), 'USD'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-                Text(rate != null ? 'всего в долларах по курсу ЦБ ${money(rate.toApi(), 'UZS')}' : 'всего (курс ЦБ ещё не загружен)',
-                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-              ]),
-            ),
-            if (rows.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Таких клиентов нет', textAlign: TextAlign.center)),
-            for (final c in rows)
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
               GlassCard(
-                margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: ListTile(
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ClientCard(c['id']))),
-                  title: Text(c['name']),
-                  subtitle: Text(['USD', 'UZS']
-                      .where((k) => c['balance'][k] != '0.00')
-                      .map((k) => balanceText(c['balance'][k], k))
-                      .join(' · ')),
-                  trailing: Text(money(inUsd(c['balance']).toApi(), 'USD'),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text(
+                      money(total.toApi(), 'USD'),
+                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      rate != null
+                          ? 'всего в долларах по курсу ЦБ ${money(rate.toApi(), 'UZS')}'
+                          : 'всего (курс ЦБ ещё не загружен)',
+                      style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                    ),
+                  ],
                 ),
               ),
-          ]);
+              if (rows.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('Таких клиентов нет', textAlign: TextAlign.center),
+                ),
+              for (final c in rows)
+                GlassCard(
+                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: ListTile(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ClientCard(c['id']))),
+                    title: Text(c['name']),
+                    subtitle: Text(
+                      [
+                        'USD',
+                        'UZS',
+                      ].where((k) => c['balance'][k] != '0.00').map((k) => balanceText(c['balance'][k], k)).join(' · '),
+                    ),
+                    trailing: Text(
+                      money(inUsd(c['balance']).toApi(), 'USD'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+            ],
+          );
         },
       ),
     );
@@ -311,20 +408,31 @@ class PayoutCard extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
           title: Text('Изменить «отдал деньги» №${p['id']}'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            SegmentedButton<String>(
-              segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
-              selected: {cur},
-              onSelectionChanged: (s) => set(() => cur = s.first),
-            ),
-            NumberField(amount, 'Сумма'),
-            TextField(controller: comment, decoration: const InputDecoration(labelText: 'Комментарий')),
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Клиент получит новую версию и подтвердит её в боте.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 13)),
-            ),
-          ]),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'USD', label: Text('USD')),
+                  ButtonSegment(value: 'UZS', label: Text('UZS')),
+                ],
+                selected: {cur},
+                onSelectionChanged: (s) => set(() => cur = s.first),
+              ),
+              NumberField(amount, 'Сумма'),
+              TextField(
+                controller: comment,
+                decoration: const InputDecoration(labelText: 'Комментарий'),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Клиент получит новую версию и подтвердит её в боте.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Сохранить')),
@@ -334,10 +442,33 @@ class PayoutCard extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
     if (!await checkBigUsd(context, {cur: Dec.parse(amount.text)}) || !context.mounted) return;
-    final r = await guard(context, () => Api.i.patch('/api/payouts/${p['id']}',
-        {'amount': numOrNull(amount) ?? '', 'currency': cur, 'comment': comment.text}));
+    final r = await guard(
+      context,
+      () => Api.i.patch('/api/payouts/${p['id']}', {
+        'amount': numOrNull(amount) ?? '',
+        'currency': cur,
+        'comment': comment.text,
+      }),
+    );
     if (r != null && context.mounted) {
       showOk(context, 'Изменено. Клиент получил новую версию');
+      onChanged();
+    }
+  }
+
+  Future<void> _decide(BuildContext context, bool approve) async {
+    final cm = await askComment(
+      context,
+      '${approve ? 'Подтвердить' : 'Отклонить'} №${p['id']}?',
+      approve ? 'Подтвердить' : 'Отклонить',
+    );
+    if (cm == null || !context.mounted) return;
+    final r = await guard(
+      context,
+      () => Api.i.post('/api/payouts/${p['id']}/decision', {'approve': approve, 'comment': cm.comment}),
+    );
+    if (r != null && context.mounted) {
+      showOk(context, r['changed'] == true ? 'Готово' : (r['message'] ?? 'Уже обработано'));
       onChanged();
     }
   }
@@ -351,27 +482,50 @@ class PayoutCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => GlassCard(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const IconTile(Icons.outbox_rounded, size: 38),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text('Отдал деньги №${p['id']}${showClient && p['client'] != null ? ' · ${p['client']}' : ''}',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
-          ]),
+  Widget build(BuildContext context) {
+    final byClient = p['created_by'] == 'client';
+    return GlassCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              IconTile(Icons.outbox_rounded, color: byClient ? AppColors.orange : AppColors.accentLight, size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Отдал деньги №${p['id']}${showClient && p['client'] != null ? ' · ${p['client']}' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
           Text(money(p['amount'], p['currency']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           if ((p['owner_comment'] ?? '').toString().isNotEmpty) Text('💬 ${p['owner_comment']}'),
+          if ((p['client_comment'] ?? '').toString().isNotEmpty) Text('💬 Клиент: ${p['client_comment']}'),
           const SizedBox(height: 4),
-          const Text('Ждёт подтверждения клиента', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+          Text(
+            byClient ? 'Клиент пишет, что получил от вас деньги — подтвердите' : 'Ждёт подтверждения клиента',
+            style: TextStyle(color: byClient ? AppColors.orange : AppColors.muted, fontSize: 13),
+          ),
           const SizedBox(height: 8),
-          Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
-            TextButton(onPressed: () => _edit(context), child: const Text('Изменить')),
-            TextButton(onPressed: () => _cancel(context), child: const Text('Отменить')),
-          ]),
-        ]),
-      );
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              if (byClient) ...[
+                TextButton(onPressed: () => _decide(context, false), child: const Text('Отклонить')),
+                FilledButton(onPressed: () => _decide(context, true), child: const Text('Подтвердить')),
+              ] else ...[
+                TextButton(onPressed: () => _edit(context), child: const Text('Изменить')),
+                TextButton(onPressed: () => _cancel(context), child: const Text('Отменить')),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

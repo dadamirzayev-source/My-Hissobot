@@ -38,6 +38,55 @@ def create(db: Session, client_id: int, amount, currency: str, comment: str | No
     return p
 
 
+def client_report(db: Session, client_id: int, amount, currency: str, comment: str | None = None) -> Payout:
+    """Клиент в боте пишет «получил деньги от владельца». Баланс меняется после подтверждения владельцем."""
+    a = money(amount, "Сумма")
+    if a <= 0:
+        raise DomainError("Сумма должна быть больше нуля")
+    cur, comment = check_currency(currency), clean_comment(comment)
+    c = lock_client(db, client_id)
+    if c.archived:
+        raise NotFound("Клиент не найден")
+    p = Payout(client_id=client_id, amount=a, currency=cur, status="pending", created_by="client",
+               client_comment=comment, created_at=now())
+    db.add(p)
+    db.flush()
+    add_history(db, client_id, "payout_created", "client",
+                f"Клиент получил от владельца {fmt_money(a, cur)} (№{p.id}) — ждёт подтверждения владельца",
+                comment, "payout", p.id,
+                text_uz=f"Mijoz egasidan {fmt_money(a, cur, 'uz')} oldi (№{p.id}) — egasi tasdig‘ini kutmoqda")
+    db.commit()
+    return p
+
+
+def owner_decide(db: Session, payout_id: int, accept: bool, comment: str | None = None) -> Decision:
+    """Владелец подтверждает или отклоняет «получил деньги», которое записал клиент."""
+    comment = clean_comment(comment)
+    p = _lock(db, payout_id)
+    if p.status != "pending":
+        d = Decision(p, False)
+        db.rollback()
+        return d
+    if p.created_by != "client":
+        db.rollback()
+        raise DomainError("Эту запись подтверждает клиент")
+    amount = fmt_money(p.amount, p.currency)
+    if accept:
+        ledger.post(db, p.client_id, p.currency, Decimal(p.amount), "payout", f"payout:{p.id}")
+        p.status = "confirmed"
+        kind, text = "payout_confirmed", f"Владелец подтвердил: клиент получил {amount} (№{p.id})"
+        text_uz = f"Egasi tasdiqladi: mijoz {fmt_money(p.amount, p.currency, 'uz')} oldi (№{p.id})"
+    else:
+        p.status = "rejected"
+        kind, text = "payout_rejected", f"Владелец не подтвердил выдачу {amount} (№{p.id})"
+        text_uz = f"Egasi {fmt_money(p.amount, p.currency, 'uz')} berilganini tasdiqlamadi (№{p.id})"
+    p.owner_comment = comment
+    p.decided_at = now()
+    add_history(db, p.client_id, kind, "owner", text, comment, "payout", p.id, text_uz=text_uz)
+    db.commit()
+    return Decision(p, True)
+
+
 def get(db: Session, payout_id: int, client_id: int | None = None) -> Payout:
     p = db.get(Payout, payout_id)
     if p is None or (client_id is not None and p.client_id != client_id):
@@ -62,6 +111,9 @@ def client_decide(db: Session, payout_id: int, client_id: int, accept: bool, com
         d = Decision(p, False)
         db.rollback()
         return d
+    if p.created_by == "client":
+        db.rollback()
+        raise DomainError("Это вы записали — подтверждает владелец")
     amount = fmt_money(p.amount, p.currency)
     if accept:
         ledger.post(db, p.client_id, p.currency, Decimal(p.amount), "payout", f"payout:{p.id}")
@@ -86,6 +138,9 @@ def edit(db: Session, payout_id: int, amount, currency: str, comment: str | None
         raise DomainError("Сумма должна быть больше нуля")
     cur = check_currency(currency)
     p = _lock(db, payout_id)
+    if p.created_by == "client":
+        db.rollback()
+        raise DomainError("Это записал клиент — подтвердите или отклоните")
     if p.status != "pending":
         db.rollback()
         raise DomainError("Клиент уже ответил — так изменить нельзя. Подтверждённое исправляется через ✏️ в истории")
@@ -105,6 +160,9 @@ def edit(db: Session, payout_id: int, amount, currency: str, comment: str | None
 def cancel(db: Session, payout_id: int, comment: str | None = None) -> Decision:
     comment = clean_comment(comment)
     p = _lock(db, payout_id)
+    if p.created_by == "client" and p.status == "pending":
+        db.rollback()
+        raise DomainError("Это записал клиент — подтвердите или отклоните")
     if p.status != "pending":
         d = Decision(p, False)
         db.rollback()

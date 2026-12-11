@@ -98,8 +98,10 @@ def dashboard(db: Session = Depends(get_db)):
     rate = rates.latest(db)
     count = lambda model: db.scalar(select(func.count()).select_from(model).where(model.status == "pending"))  # noqa: E731
     pend_tr = transfers.list_transfers(db, status="pending", limit=1000)
-    wait_owner = count(PaymentRequest) + count(ReturnRequest) + sum(1 for t in pend_tr if t.awaiting == "owner")
-    wait_client = count(Payout) + sum(1 for t in pend_tr if t.awaiting == "client")
+    pend_po = payouts.list_payouts(db, status="pending", limit=1000)
+    wait_owner = (count(PaymentRequest) + count(ReturnRequest) + sum(1 for t in pend_tr if t.awaiting == "owner")
+                  + sum(1 for p in pend_po if p.created_by == "client"))
+    wait_client = sum(1 for p in pend_po if p.created_by == "owner") + sum(1 for t in pend_tr if t.awaiting == "client")
 
     def in_usd(m: dict):
         if rate is None or not rate.usd_uzs:
@@ -278,6 +280,18 @@ def edit_payout(payout_id: int, body: sc.PaymentIn, request: Request, bg: Backgr
     return js.payout(p, _names(db).get(p.client_id))
 
 
+@api.post("/payouts/{payout_id}/decision")
+def decide_payout(payout_id: int, body: sc.DecisionIn, request: Request, bg: BackgroundTasks,
+                  db: Session = Depends(get_db)):
+    """Владелец подтверждает «получил деньги», которое записал клиент."""
+    d = payouts.owner_decide(db, payout_id, body.approve, body.comment)
+    if d.changed:
+        bg.add_task(notifier(request).payout_owner_decided, payout_id)
+    p = payouts.get(db, payout_id)
+    return {"changed": d.changed, "request": js.payout(p, _names(db).get(p.client_id)),
+            "message": None if d.changed else "Уже обработано"}
+
+
 @api.post("/payouts/{payout_id}/cancel")
 def cancel_payout(payout_id: int, body: sc.CommentIn, request: Request, bg: BackgroundTasks,
                   db: Session = Depends(get_db)):
@@ -403,6 +417,8 @@ def request_list(status: str | None = "pending", client_id: int | None = None, d
     if status in (None, "pending"):  # сделки, которые изменил клиент, — ждут подтверждения владельца
         items += [{**js.transfer(t, names.get(t.client_id)), "type": "transfer"}
                   for t in transfers.list_transfers(db, client_id, "pending") if t.awaiting == "owner"]
+        items += [js.payout(p, names.get(p.client_id)) for p in payouts.list_payouts(db, client_id, "pending")
+                  if p.created_by == "client"]
     items.sort(key=lambda x: x["created_at"] or "", reverse=True)
     return items
 

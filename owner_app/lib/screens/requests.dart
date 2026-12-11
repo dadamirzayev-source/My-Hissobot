@@ -153,7 +153,11 @@ class _RequestsTabState extends State<RequestsTab> {
           ]),
           if (reqs.isEmpty) const EmptyState('Новых заявок на оплату\nи возврат нет'),
           for (final r in reqs)
-            r['type'] == 'transfer' ? DealCard(r, onChanged: _refresh) : RequestCard(r, onChanged: _refresh),
+            r['type'] == 'transfer'
+                ? DealCard(r, onChanged: _refresh)
+                : r['type'] == 'payout'
+                    ? PayoutCard(r, onChanged: _refresh)
+                    : RequestCard(r, onChanged: _refresh),
         ]);
       },
     );

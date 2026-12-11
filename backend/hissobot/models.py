@@ -169,6 +169,7 @@ class Transfer(Base):
     direction: Mapped[str] = mapped_column(String(3), default="out", server_default="out")
     # кто должен подтвердить: client — клиент (по умолчанию), owner — владелец (если клиент изменил сделку)
     awaiting: Mapped[str] = mapped_column(String(6), default="client", server_default="client")
+    created_by: Mapped[str] = mapped_column(String(6), default="owner", server_default="owner")  # owner | client
     status: Mapped[str] = mapped_column(String(10), default="pending")
     owner_comment: Mapped[str | None] = mapped_column(Text)
     client_comment: Mapped[str | None] = mapped_column(Text)
@@ -293,6 +294,8 @@ class Payout(Base):
     amount: Mapped[Decimal] = mapped_column(Money)
     currency: Mapped[str] = mapped_column(String(3))
     status: Mapped[str] = mapped_column(String(10), default="pending")
+    # owner — владелец отдал, подтверждает клиент; client — клиент пишет «получил», подтверждает владелец
+    created_by: Mapped[str] = mapped_column(String(6), default="owner", server_default="owner")
     owner_comment: Mapped[str | None] = mapped_column(Text)
     client_comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
