@@ -23,7 +23,7 @@ class _Line {
 /// Передача товара клиенту (или покупка у клиента, purchase = true).
 /// Товар выбирается из каталога (цена подставляется сама: договорная цена клиента или стандартная)
 /// или вписывается вручную. Изменённая цена товара из каталога запоминается для этого клиента.
-/// Склад и баланс изменятся после подтверждения клиентом в боте.
+/// Записывается сразу: склад и баланс меняются, клиент получает уведомление в боте.
 class TransferScreen extends StatefulWidget {
   final int clientId;
   final String clientName;
@@ -231,7 +231,7 @@ class _TransferScreenState extends State<TransferScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (r != null) {
-      showOk(context, '$_verb №${r['id']} отправлена клиенту на подтверждение');
+      showOk(context, '$_verb №${r['id']} записана. Клиент получил уведомление');
       Navigator.pop(context, true);
     }
   }
@@ -331,7 +331,7 @@ class _TransferScreenState extends State<TransferScreen> {
                     onPressed: _busy || _lines.isEmpty ? null : _send,
                     child: Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Text(widget.purchase ? 'Отправить клиенту: подтвердить, что отдал товар' : 'Отправить клиенту на подтверждение')),
+                        child: Text(widget.purchase ? 'Записать покупку' : 'Записать передачу')),
                   ),
                 ),
               ]),

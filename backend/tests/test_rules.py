@@ -31,16 +31,11 @@ def give(db, s, qty="5", comment=None, confirm=True, client="a"):
     return t
 
 
-# 1. Заявка не меняет баланс до подтверждения
+# 1. Что записал владелец — проводится сразу; заявки клиента не меняют баланс до подтверждения
 def test_requests_do_not_change_balance_until_confirmed(db, setup):
     s = setup
     t = give(db, s, "5", confirm=False)
-    assert bal(db, s["a"]) == {"USD": D("0"), "UZS": D("0")}
-    assert stock_of(db, s["cup"]) == D("100")  # только резерв
-    cup_row = next(r for r in stock.stock_rows(db) if r["product"].id == s["cup"])
-    assert (cup_row["reserved"], cup_row["available"]) == (D("5"), D("95"))
-
-    transfers.client_decide(db, t.id, s["a"], True)
+    assert t.status == "confirmed"
     assert bal(db, s["a"])["USD"] == D("50.00")
     assert stock_of(db, s["cup"]) == D("95")
 
@@ -53,9 +48,6 @@ def test_requests_do_not_change_balance_until_confirmed(db, setup):
 
 def test_rejected_requests_change_nothing(db, setup):
     s = setup
-    t = give(db, s, "5", confirm=False)
-    transfers.client_decide(db, t.id, s["a"], False, "не заказывал")
-    assert bal(db, s["a"])["USD"] == 0 and stock_of(db, s["cup"]) == D("100")
     give(db, s, "2")
     p = payments.create_request(db, s["a"], "20", "USD")
     payments.owner_decide(db, p.id, False, "деньги не пришли")
@@ -68,10 +60,11 @@ def test_rejected_requests_change_nothing(db, setup):
 # 2. Повторное подтверждение не дублирует запись
 def test_repeated_confirmation_does_not_duplicate(db, setup):
     s = setup
-    t = give(db, s, "5", confirm=False)
-    assert transfers.client_decide(db, t.id, s["a"], True).changed is True
-    assert transfers.client_decide(db, t.id, s["a"], True).changed is False
-    assert transfers.client_decide(db, t.id, s["a"], False).changed is False  # и передумать нельзя
+    give(db, s, "5")
+    t = transfers.client_goods(db, s["a"], [{"name": "Ваза", "qty": "1", "price": "5", "currency": "USD"}])
+    assert transfers.owner_decide(db, t.id, True).changed is True
+    assert transfers.owner_decide(db, t.id, True).changed is False
+    assert transfers.owner_decide(db, t.id, False).changed is False  # и передумать нельзя
 
     p = payments.create_request(db, s["a"], "30", "USD")
     assert payments.owner_decide(db, p.id, True).changed is True
@@ -82,9 +75,9 @@ def test_repeated_confirmation_does_not_duplicate(db, setup):
     assert returns.owner_decide(db, r.id, True).changed is True
     assert returns.owner_decide(db, r.id, True).changed is False
 
-    assert bal(db, s["a"])["USD"] == D("0.00")  # 50 − 30 − 2×10
+    assert bal(db, s["a"])["USD"] == D("-5.00")  # 50 − 5 (покупка) − 30 − 2×10
     assert stock_of(db, s["cup"]) == D("97")
-    assert db.scalar(select(func.count()).select_from(LedgerEntry)) == 3
+    assert db.scalar(select(func.count()).select_from(LedgerEntry)) == 4
     assert stock.journal_sum(db, s["cup"]) == stock_of(db, s["cup"])
 
 
@@ -153,10 +146,6 @@ def test_cannot_return_more_than_received(db, setup):
     returns.create_request(db, s["a"], [{"product_id": s["cup"], "qty": "2"}])  # ждёт решения
     with pytest.raises(DomainError, match="не больше 1"):  # вместе с поданной заявкой — больше 3
         returns.create_request(db, s["a"], [{"product_id": s["cup"], "qty": "2"}])
-    # то, что не подтверждено, вернуть нельзя
-    give(db, s, "5", confirm=False)
-    with pytest.raises(DomainError):
-        returns.create_request(db, s["a"], [{"product_id": s["cup"], "qty": "2"}])
     # и нельзя вернуть товар, который брал другой клиент
     with pytest.raises(DomainError):
         returns.create_request(db, s["b"], [{"transfer_item_id": t.items[0].id, "qty": "1"}])
@@ -168,8 +157,8 @@ def test_cannot_transfer_more_than_available(db, setup):
     with pytest.raises(DomainError, match="можно передать только 40"):
         give(db, s, "41", confirm=False, client="b")
     with pytest.raises(DomainError):
-        stock.adjust(db, s["cup"], "-50", "пересчёт")  # 60 зарезервировано
-    assert stock_of(db, s["cup"]) == D("100")
+        stock.adjust(db, s["cup"], "-50", "пересчёт")  # на складе осталось 40
+    assert stock_of(db, s["cup"]) == D("40")
 
 
 # 5. Клиент не видит чужие данные
@@ -225,7 +214,8 @@ def test_api_requires_owner_token(api, setup):
 def test_both_comments_saved_in_history(db, setup):
     s = setup
     t = give(db, s, "2", comment="Отдал на рынке", confirm=False)
-    transfers.client_decide(db, t.id, s["a"], True, "Получил, спасибо")
+    from hissobot.services.comments import add_client_comment
+    add_client_comment(db, "transfer", t.id, s["a"], "Получил, спасибо")
     p = payments.create_request(db, s["a"], "15", "USD", "Перевёл через Click")
     payments.owner_decide(db, p.id, True, "Пришло")
     r = returns.create_request(db, s["a"], [{"product_id": s["cup"], "qty": "1"}], "Одна треснула")
@@ -235,7 +225,8 @@ def test_both_comments_saved_in_history(db, setup):
     p = payments.get(db, p.id)
     assert (p.client_comment, p.owner_comment) == ("Перевёл через Click", "Пришло")
     t = transfers.get_transfer(db, t.id)
-    assert (t.owner_comment, t.client_comment) == ("Отдал на рынке", "Получил, спасибо")
+    assert t.owner_comment == "Отдал на рынке"
+    assert any(e.comment == "Получил, спасибо" for e in reports.history(db, s["a"]))
     r = returns.get(db, r.id)
     assert (r.client_comment, r.owner_comment) == ("Одна треснула", "Трещины нет, это рисунок")
 
@@ -327,11 +318,11 @@ def test_client_price_is_remembered_and_free_text_items(api, db, setup):
     item = r.json()["items"][0]
     assert item["product_id"] is None and item["product"] == "Ваза синяя" and item["line_total"] == "25.00"
     transfers.client_decide(db, r.json()["id"], a, True)
-    assert bal(db, a)["USD"] == D("25.00") and stock_of(db, cup) == before
+    assert bal(db, a)["USD"] == D("51.00") and stock_of(db, cup) == before  # 8 + 8 + 10 + 25
     h = [x for x in client_holdings(db, a) if x.product_name == "Ваза синяя"][0]
     rr = returns.create_request(db, a, [{"transfer_item_id": h.transfer_item_id, "qty": "1"}])
     returns.owner_decide(db, rr.id, True)
-    assert bal(db, a)["USD"] == D("12.50")
+    assert bal(db, a)["USD"] == D("38.50")
 
     bad = api.post("/api/transfers", json={"client_id": a, "items": [{"name": "Без цены", "qty": "1"}]})
     assert bad.status_code == 400 and "цену" in bad.json()["detail"]

@@ -112,22 +112,20 @@ async def test_full_cycle(api, db, tg, notifier):
     assert "Вы подключены" in session.texts(CLIENT)[-1]
     assert api.get(f"/api/clients/{cl['id']}").json()["client"]["telegram_linked"] is True
 
-    # Передача 5 шт; до подтверждения долг 0
+    # Передача 5 шт — записывается сразу, клиент получает уведомление с остатком
     tr = api.post("/api/transfers", json={"client_id": cl["id"], "comment": "Отдал лично",
                                           "items": [{"product_id": cup["id"], "qty": "5"}]}).json()
     assert ("transfer_created", tr["id"]) in notifier.events
-    assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "0.00"
+    assert tr["status"] == "confirmed"
+    assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "50.00"
 
-    # Клиент подтверждает в боте с комментарием
-    await client_tg.press(f"t:ok:{tr['id']}")
-    assert "Получение подтверждено" in session.texts(CLIENT)[-1]  # решение сразу, без ожидания комментария
-    assert ("transfer_decided", tr["id"]) in notifier.events
+    # Клиент может оставить комментарий
+    await client_tg.press(f"cm:transfer:{tr['id']}")
     await client_tg.say("Получил 5 чашек")
-    assert "Комментарий сохранён" in session.texts(CLIENT)[-1]
-    assert ("comment_added", f"transfer:{tr['id']}") in notifier.events
-    # повторное нажатие той же кнопки ничего не дублирует
+    assert "Комментарий отправлен" in session.texts(CLIENT)[-1]
+    assert ("comment_added", f"client_transfer:{tr['id']}") in notifier.events
+    # старая кнопка подтверждения ничего не дублирует
     await client_tg.press(f"t:ok:{tr['id']}")
-    assert "уже обработана" in session.texts(CLIENT)[-1]
     assert api.get(f"/api/clients/{cl['id']}").json()["balance"]["USD"] == "50.00"
 
     # Частичная оплата: клиент сообщает в боте, владелец подтверждает в приложении
@@ -324,15 +322,16 @@ async def test_old_client_without_language_is_asked_on_start(db, tg, setup):
 
 
 async def test_edit_deal_before_confirmation(api, db, tg, setup, notifier):
-    """До подтверждения владелец может изменить сделку (клиент — нет); после подтверждения менять нельзя."""
+    """Сделку, которую записал клиент, владелец может изменить до подтверждения; потом подтверждает клиент."""
     from hissobot.services import ledger, transfers
 
     session, user = tg
     from .conftest import CLIENT_TG
 
-    a, cup = setup["a"], setup["cup"]
-    tr = api.post("/api/transfers", json={"client_id": a, "items": [{"product_id": cup, "qty": "5"}]}).json()
-    item_id = tr["items"][0]["id"]
+    a = setup["a"]
+    t0 = transfers.client_goods(db, a, [{"name": "Gel 100a", "qty": "5", "price": "10", "currency": "USD"}], None, "out")
+    tr = {"id": t0.id}
+    item_id = t0.items[0].id
     # владелец меняет количество и цену — снова ждёт клиента
     r = api.patch(f"/api/transfers/{tr['id']}", json={"items": [{"item_id": item_id, "qty": "4", "price": "9"}]})
     assert r.status_code == 200 and r.json()["awaiting"] == "client" and r.json()["items"][0]["line_total"] == "36.00"
@@ -371,11 +370,9 @@ async def test_client_cannot_refuse_only_confirm_or_comment(api, db, tg, setup, 
 
     tr = api.post("/api/transfers", json={"client_id": setup["a"], "items": [{"product_id": setup["cup"], "qty": "2"}]}).json()
     client = user(CLIENT_TG)
-    await client.say("🕓 Мои заявки")
-    assert f"t:no:{tr['id']}" not in session.buttons() and f"cm:transfer:{tr['id']}" in session.buttons()
-    await client.press(f"t:no:{tr['id']}")  # старая кнопка отказа больше не работает
+    await client.press(f"t:no:{tr['id']}")  # кнопки отказа нет; старая ничего не меняет
     db.expire_all()
-    assert transfers.get_transfer(db, tr["id"]).status == "pending"
+    assert transfers.get_transfer(db, tr["id"]).status == "confirmed"
     await client.press(f"cm:transfer:{tr['id']}")
     await client.say("Привезли 1 штуку, а не 2")
     assert "Комментарий отправлен" in session.texts(CLIENT_TG)[-1]
@@ -383,7 +380,7 @@ async def test_client_cannot_refuse_only_confirm_or_comment(api, db, tg, setup, 
     ev = [e for e in reports.history(db, setup["a"]) if e.kind == "transfer_client_comment"]
     assert ev and ev[0].comment == "Привезли 1 штуку, а не 2"
     db.expire_all()
-    assert transfers.get_transfer(db, tr["id"]).status == "pending"  # сделка ждёт дальше
+    assert transfers.get_transfer(db, tr["id"]).status == "confirmed"  # комментарий ничего не меняет
 
 
 async def test_client_edits_own_requests_until_owner_decides(api, db, tg, setup, notifier):

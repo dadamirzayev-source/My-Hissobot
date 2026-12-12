@@ -80,6 +80,15 @@ T: dict[str, dict[str, str]] = {
     # передачи
     "btn_received": {"ru": "✅ Получил", "uz": "✅ Oldim"},
     "btn_refuse": {"ru": "❌ Отказаться", "uz": "❌ Rad etish"},
+    "transfer_done": {"ru": "📦 <b>Вам передан товар — №{id}</b>\n\n{items}\n\nИтого: <b>{total}</b>{comment}",
+                      "uz": "📦 <b>Sizga tovar berildi — №{id}</b>\n\n{items}\n\nJami: <b>{total}</b>{comment}"},
+    "purchase_done": {"ru": "🛒 <b>У вас куплен товар — №{id}</b>\n\n{items}\n\nСумма: <b>{total}</b>{comment}",
+                      "uz": "🛒 <b>Sizdan tovar sotib olindi — №{id}</b>\n\n{items}\n\nSumma: <b>{total}</b>{comment}"},
+    "payout_done": {"ru": "💸 <b>Вам выданы деньги: {amount}</b> (№{id}){comment}",
+                    "uz": "💸 <b>Sizga pul berildi: {amount}</b> (№{id}){comment}"},
+    "between_us": {"ru": "📊 <b>Остаток между нами:</b>", "uz": "📊 <b>Oramizdagi qoldiq:</b>"},
+    "comment_hint": {"ru": "Если что-то не так — нажмите «💬 Комментарий».",
+                     "uz": "Agar biror narsa noto‘g‘ri bo‘lsa — «💬 Izoh» tugmasini bosing."},
     "transfer_new": {
         "ru": "📦 <b>Новая передача №{id}</b>\n\n{items}\n\nИтого: <b>{total}</b>{comment}\n\n"
               "Подтвердите, что получили товар. Долг изменится только после подтверждения.",

@@ -110,7 +110,7 @@ class _ClientCardState extends State<ClientCard> {
             if (payout)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
-                child: Text('Клиент подтвердит получение в боте. Баланс изменится после подтверждения.',
+                child: Text('Записывается сразу. Клиент получит уведомление с остатком.',
                     style: TextStyle(color: AppColors.muted, fontSize: 13)),
               ),
             TextField(controller: comment, decoration: const InputDecoration(labelText: 'Комментарий')),
@@ -127,7 +127,7 @@ class _ClientCardState extends State<ClientCard> {
     final r = await guard(context, () => Api.i.post('/api/clients/${widget.id}/${payout ? 'payouts' : 'payments'}',
         {'amount': numOrNull(amount) ?? '', 'currency': cur, 'comment': comment.text}));
     if (r != null && mounted) {
-      showOk(context, payout ? 'Отправлено клиенту на подтверждение' : 'Оплата записана. Клиент получит уведомление');
+      showOk(context, payout ? 'Записано. Клиент получил уведомление' : 'Оплата записана. Клиент получил уведомление');
       _refresh();
     }
   }

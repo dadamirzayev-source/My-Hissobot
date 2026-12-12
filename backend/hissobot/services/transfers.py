@@ -42,7 +42,7 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
                     direction: str = "out") -> Transfer:
     """items: [{"product_id": 1, "qty": "2", "price": "10.50" (необязательно)}]
     или товар не из каталога: {"name": "Ваза", "unit": "шт", "qty": "2", "price": "5", "currency": "USD"}.
-    direction="in" — владелец покупает товар у клиента: склад не проверяется, товар придёт после подтверждения."""
+    direction="in" — владелец покупает товар у клиента. Записывается сразу (без подтверждения клиента)."""
     if direction not in ("out", "in"):
         raise DomainError("Неизвестный тип операции")
     if not items:
@@ -50,8 +50,6 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
     client = db.get(Client, client_id)
     if client is None or client.archived:
         raise NotFound("Клиент не найден")
-    if client.telegram_id is None:
-        raise DomainError("Клиент ещё не подключил Telegram: отправьте ему приглашение")
     comment = clean_comment(comment)
 
     wanted: dict[int, Decimal] = {}
@@ -108,10 +106,13 @@ def create_transfer(db: Session, client_id: int, items: list[dict], comment: str
         ))
     db.add(t)
     db.flush()
-    add_history(db, client_id, "transfer_created", "owner",
-                f"{_name(t)} на {totals_text(t.items)} — ждёт подтверждения клиента",
-                comment, "transfer", t.id,
-                text_uz=f"{_name(t, 'uz')}, {totals_text(t.items, 'uz')} — mijoz tasdig‘ini kutmoqda")
+    # владелец записывает — сразу проводится (склад и баланс); клиент получает уведомление и может оставить комментарий
+    _apply(db, t, True, "owner")
+    t.decided_at = now()
+    verb, verb_uz = ("Купил у клиента", "Mijozdan sotib olindi") if direction == "in" else ("Передал клиенту", "Mijozga berildi")
+    add_history(db, client_id, "transfer_confirmed", "owner",
+                f"{verb}: {_name(t).lower()} на {totals_text(t.items)}", comment, "transfer", t.id,
+                text_uz=f"{verb_uz}: {_name(t, 'uz')}, {totals_text(t.items, 'uz')}")
     db.commit()
     return t
 

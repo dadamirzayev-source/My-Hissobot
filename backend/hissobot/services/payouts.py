@@ -25,15 +25,15 @@ def create(db: Session, client_id: int, amount, currency: str, comment: str | No
     c = lock_client(db, client_id)
     if c.archived:
         raise NotFound("Клиент не найден")
-    if c.telegram_id is None:
-        raise DomainError("Клиент ещё не подключил Telegram: отправьте ему приглашение")
-    p = Payout(client_id=client_id, amount=a, currency=cur, status="pending", owner_comment=comment, created_at=now())
+    # записывается сразу, клиент получает уведомление
+    p = Payout(client_id=client_id, amount=a, currency=cur, status="confirmed", owner_comment=comment,
+               created_at=now(), decided_at=now())
     db.add(p)
     db.flush()
-    add_history(db, client_id, "payout_created", "owner",
-                f"Владелец отдал клиенту {fmt_money(a, cur)} (№{p.id}) — ждёт подтверждения клиента",
-                comment, "payout", p.id,
-                text_uz=f"Mijozga {fmt_money(a, cur, 'uz')} berildi (№{p.id}) — mijoz tasdig‘ini kutmoqda")
+    ledger.post(db, client_id, cur, a, "payout", f"payout:{p.id}")
+    add_history(db, client_id, "payout_confirmed", "owner",
+                f"Отдал клиенту деньги: {fmt_money(a, cur)} (№{p.id})", comment, "payout", p.id,
+                text_uz=f"Mijozga pul berildi: {fmt_money(a, cur, 'uz')} (№{p.id})")
     db.commit()
     return p
 

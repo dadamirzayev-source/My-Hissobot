@@ -117,6 +117,12 @@ def return_for_owner(db, r) -> str:
             f"{tx.comment_line('Комментарий клиента', r.client_comment)}")
 
 
+def _with_balance(db, c, head: str, lang: str) -> str:
+    """Сообщение клиенту + остаток между нами + подсказка про комментарий."""
+    return (f"{head}\n\n{tr(lang, 'between_us')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}"
+            f"\n\n<i>{tr(lang, 'comment_hint')}</i>")
+
+
 class TelegramNotifier(Notifier):
     def __init__(self, bot: Bot):
         self.bot = bot
@@ -135,10 +141,17 @@ class TelegramNotifier(Notifier):
             await self._send(chat_id, text, markup)
 
     async def transfer_created(self, transfer_id: int) -> None:
+        """Владелец записал передачу/покупку — она уже проведена. Клиенту: что, сколько, остаток и кнопка комментария."""
         def build(db):
             t = transfers.get_transfer(db, transfer_id)
             c = db.get(Client, t.client_id)
-            return c.telegram_id, transfer_for_client(db, t, _lang(c)), transfer_buttons(t, _lang(c))
+            lang = _lang(c)
+            if t.status == "pending":  # старый порядок — с подтверждением
+                return c.telegram_id, transfer_for_client(db, t, lang), transfer_buttons(t, lang)
+            head = tr(lang, "purchase_done" if t.direction == "in" else "transfer_done", id=t.id,
+                      items=tx.items_block(t.items, lang), total=totals_text(t.items, lang),
+                      comment=tx.comment_line(tr(lang, "label_owner_comment"), t.owner_comment))
+            return c.telegram_id, _with_balance(db, c, head, lang), kb([(tr(lang, "btn_comment"), f"cm:transfer:{t.id}")])
 
         chat, text, markup = await in_db(build)
         await self._send(chat, text, markup)
@@ -187,7 +200,8 @@ class TelegramNotifier(Notifier):
             head = tr(lang, key, amount=amount, id=p.id)
             markup = kb([(tr(lang, "btn_comment"), f"cm:payment:{p.id}")]) if p.created_by == "owner" else None
             return c.telegram_id, (f"{head}{tx.comment_line(tr(lang, 'label_owner_comment'), p.owner_comment)}\n\n"
-                                   f"{tr(lang, 'your_balance')}\n{tx.balance_block(ledger.balance(db, c.id), lang)}"), markup
+                                   f"{tr(lang, 'between_us' if p.created_by == 'owner' else 'your_balance')}\n"
+                                   f"{tx.balance_block(ledger.balance(db, c.id), lang)}"), markup
 
         chat, text, markup = await in_db(build)
         await self._send(chat, text, markup)
@@ -311,7 +325,12 @@ class TelegramNotifier(Notifier):
         def build(db):
             p = payouts.get(db, payout_id)
             c = db.get(Client, p.client_id)
-            return c.telegram_id, payout_for_client(p, _lang(c)), payout_buttons(p, _lang(c))
+            lang = _lang(c)
+            if p.status == "pending":
+                return c.telegram_id, payout_for_client(p, lang), payout_buttons(p, lang)
+            head = tr(lang, "payout_done", id=p.id, amount=fmt_money(p.amount, p.currency, lang),
+                      comment=tx.comment_line(tr(lang, "label_owner_comment"), p.owner_comment))
+            return c.telegram_id, _with_balance(db, c, head, lang), kb([(tr(lang, "btn_comment"), f"cm:payout:{p.id}")])
 
         chat, text, markup = await in_db(build)
         await self._send(chat, text, markup)
