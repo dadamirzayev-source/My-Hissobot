@@ -158,8 +158,8 @@ class _ProductEditState extends State<ProductEdit> {
                         initialValue: _currency,
                         decoration: const InputDecoration(labelText: 'Валюта'),
                         items: const [
-                          DropdownMenuItem(value: 'USD', child: Text('USD')),
-                          DropdownMenuItem(value: 'UZS', child: Text('UZS')),
+                          DropdownMenuItem(value: 'USD', child: Text(r'$')),
+                          DropdownMenuItem(value: 'UZS', child: Text('SUM')),
                         ],
                         onChanged: (v) => setState(() => _currency = v ?? 'USD'),
                       ),

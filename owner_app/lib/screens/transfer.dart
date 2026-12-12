@@ -78,6 +78,7 @@ class _TransferScreenState extends State<TransferScreen> {
     final priceC = TextEditingController(
         text: (line?.price ?? agreed ?? std ?? last)?.toApi().replaceAll('.', ',') ?? '');
     var cur = line?.currency ?? product?['currency'] ?? preset?['currency'] ?? 'USD';
+    var manual = line != null; // при правке строки валюту не трогаем
     String? err;
     final title = line?.name ?? product?['name'] ?? 'Товар не из каталога';
     return showModalBottomSheet<_Line>(
@@ -121,9 +122,13 @@ class _TransferScreenState extends State<TransferScreen> {
         );
         final priceField = TextField(
           controller: priceC,
-          onChanged: (_) => set(() {}),
+          onChanged: (t) => set(() {
+            // товар не из каталога: валюта по цене, пока её не выбрали вручную
+            final g = guessCurrency(t);
+            if (free && !manual && g != null) cur = g;
+          }),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: 'Цена за ед.', isDense: true, suffixText: cur),
+          decoration: InputDecoration(labelText: 'Цена за ед.', isDense: true, suffixText: curLabel[cur]),
         );
         // Нижняя панель: поднимается над клавиатурой, всё помещается и прокручивается.
         return Padding(
@@ -142,12 +147,10 @@ class _TransferScreenState extends State<TransferScreen> {
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   const Text('Валюта:', style: TextStyle(color: AppColors.muted)),
                   const SizedBox(width: 10),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
-                    selected: {cur},
-                    onSelectionChanged: (s) => set(() => cur = s.first),
-                  ),
+                  currencyPicker(cur, (v) => set(() {
+                        cur = v;
+                        manual = true;
+                      })),
                 ]),
                 gap,
               ],

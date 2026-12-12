@@ -60,7 +60,7 @@ Future<bool> editDeal(BuildContext context, Map t) async {
                       child: TextField(
                         controller: p[i['id']],
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: i['currency']),
+                        decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: curLabel[i['currency']]),
                       ),
                     ),
                   ],
@@ -435,6 +435,7 @@ class PayoutCard extends StatelessWidget {
     final amount = TextEditingController(text: Dec.parse(p['amount']).toApi().replaceAll('.', ','));
     final comment = TextEditingController();
     var cur = '${p['currency']}';
+    var manual = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -443,15 +444,14 @@ class PayoutCard extends StatelessWidget {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'USD', label: Text('USD')),
-                  ButtonSegment(value: 'UZS', label: Text('UZS')),
-                ],
-                selected: {cur},
-                onSelectionChanged: (s) => set(() => cur = s.first),
-              ),
-              NumberField(amount, 'Сумма'),
+              currencyPicker(cur, (v) => set(() {
+                    cur = v;
+                    manual = true;
+                  })),
+              NumberField(amount, 'Сумма', suffix: curLabel[cur], onChanged: (t) {
+                final g = guessCurrency(t);
+                if (!manual && g != null && g != cur) set(() => cur = g);
+              }),
               TextField(
                 controller: comment,
                 decoration: const InputDecoration(labelText: 'Комментарий'),

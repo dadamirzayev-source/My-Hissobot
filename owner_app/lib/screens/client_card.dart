@@ -95,18 +95,21 @@ class _ClientCardState extends State<ClientCard> {
     final amount = TextEditingController();
     final comment = TextEditingController();
     var cur = 'USD';
+    var manual = false; // валюту выбрали сами — по сумме больше не переключаем
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
           title: Text(payout ? 'Отдал деньги клиенту' : 'Получил деньги'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            SegmentedButton<String>(
-              segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
-              selected: {cur},
-              onSelectionChanged: (s) => set(() => cur = s.first),
-            ),
-            NumberField(amount, 'Сумма'),
+            currencyPicker(cur, (v) => set(() {
+                  cur = v;
+                  manual = true;
+                })),
+            NumberField(amount, 'Сумма', suffix: curLabel[cur], onChanged: (t) {
+              final g = guessCurrency(t);
+              if (!manual && g != null && g != cur) set(() => cur = g);
+            }),
             if (payout)
               const Padding(
                 padding: EdgeInsets.only(top: 8),

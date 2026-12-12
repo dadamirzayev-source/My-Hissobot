@@ -1,8 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:owner_app/dec.dart';
 import 'package:owner_app/format.dart';
+import 'package:owner_app/widgets.dart';
 
 void main() {
+  test(r'валюта по сумме: меньше 10 000 — $, от 10 000 — SUM', () {
+    expect(guessCurrency('150'), 'USD');
+    expect(guessCurrency('9 999,99'), 'USD');
+    expect(guessCurrency('10000'), 'UZS');
+    expect(guessCurrency('1 250 000'), 'UZS');
+    expect(guessCurrency(''), null);
+  });
+
   test('деление по курсу', () {
     expect(Dec.parse('1214771').div(Dec.parse('12147.71'), 2).toApi(), '100.00');
     expect(Dec.parse('100').div(Dec.parse('3'), 2).toApi(), '33.33');

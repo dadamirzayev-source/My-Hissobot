@@ -137,10 +137,12 @@ class NumberField extends StatelessWidget {
   final String label;
   final bool signed;
   final String? suffix;
-  const NumberField(this.controller, this.label, {super.key, this.signed = false, this.suffix});
+  final ValueChanged<String>? onChanged;
+  const NumberField(this.controller, this.label, {super.key, this.signed = false, this.suffix, this.onChanged});
   @override
   Widget build(BuildContext context) => TextFormField(
         controller: controller,
+        onChanged: onChanged,
         keyboardType: TextInputType.numberWithOptions(decimal: true, signed: signed),
         decoration: InputDecoration(labelText: label, suffixText: suffix),
         validator: (v) => (v == null || v.trim().isEmpty)
@@ -172,4 +174,23 @@ Future<bool> checkBigUsd(BuildContext context, Map<String, Dec> totals) async {
     ),
   );
   return ok == true;
+}
+
+
+/// Как показываем валюту на кнопках и в полях: доллар — «$», сум — «SUM».
+const curLabel = {'USD': r'$', 'UZS': 'SUM'};
+
+/// Переключатель валюты: [$] [SUM].
+Widget currencyPicker(String cur, ValueChanged<String> onChanged) => SegmentedButton<String>(
+      showSelectedIcon: false,
+      segments: const [ButtonSegment(value: 'USD', label: Text(r'$')), ButtonSegment(value: 'UZS', label: Text('SUM'))],
+      selected: {cur},
+      onSelectionChanged: (s) => onChanged(s.first),
+    );
+
+/// Валюта по сумме, пока её не выбрали вручную: меньше 10 000 — доллары, от 10 000 — сумы.
+String? guessCurrency(String text) {
+  final d = Dec.tryParse(text);
+  if (d == null || !d.isPositive) return null;
+  return d < Dec.parse('10000') ? 'USD' : 'UZS';
 }

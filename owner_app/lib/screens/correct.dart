@@ -15,11 +15,7 @@ const fixableKinds = {
 
 String _plain(Object? v) => Dec.parse(v?.toString()).toApi().replaceAll('.', ',');
 
-Widget _curPicker(String cur, void Function(String) onChanged) => SegmentedButton<String>(
-      segments: const [ButtonSegment(value: 'USD', label: Text('USD')), ButtonSegment(value: 'UZS', label: Text('UZS'))],
-      selected: {cur},
-      onSelectionChanged: (s) => onChanged(s.first),
-    );
+Widget _curPicker(String cur, void Function(String) onChanged) => currencyPicker(cur, onChanged);
 
 /// Исправить подтверждённую запись (сделку, оплату или «отдал деньги»). Нужен пароль владельца.
 /// Возвращает true, если исправлено.
@@ -39,6 +35,7 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
   // деньги
   final amount = TextEditingController(text: _plain(obj['amount']));
   var cur = (obj['currency'] ?? 'USD').toString();
+  var manual = false;
   // строки сделки
   final items = refType == 'transfer' ? (obj['items'] as List).cast<Map>() : <Map>[];
   final q = {for (final i in items) i['id']: TextEditingController(text: qty(i['qty']))};
@@ -62,8 +59,14 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
                 style: TextStyle(color: AppColors.muted, fontSize: 13)),
             const SizedBox(height: 12),
             if (refType != 'transfer') ...[
-              _curPicker(cur, (v) => set(() => cur = v)),
-              NumberField(amount, 'Сумма'),
+              _curPicker(cur, (v) => set(() {
+                    cur = v;
+                    manual = true;
+                  })),
+              NumberField(amount, 'Сумма', suffix: curLabel[cur], onChanged: (t) {
+                final g = guessCurrency(t);
+                if (!manual && g != null && g != cur) set(() => cur = g);
+              }),
             ],
             for (final i in items) ...[
               const SizedBox(height: 12),
@@ -78,7 +81,7 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(controller: p[i['id']], keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: c[i['id']])),
+                      decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: curLabel[c[i['id']]])),
                 ),
               ]),
             ],
