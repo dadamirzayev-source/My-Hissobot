@@ -373,7 +373,7 @@ class _DebtScreenState extends State<DebtScreen> {
                   padding: EdgeInsets.all(24),
                   child: Text('Таких клиентов нет', textAlign: TextAlign.center),
                 ),
-              for (final c in rows) _clientRow(context, c, side, color),
+              for (final c in rows) _clientRow(context, c, side, color, hasRate ? rate : null),
             ],
           );
         },
@@ -381,7 +381,7 @@ class _DebtScreenState extends State<DebtScreen> {
     );
   }
 
-  Widget _clientRow(BuildContext context, Map c, Dec Function(Map, String) side, Color color) {
+  Widget _clientRow(BuildContext context, Map c, Dec Function(Map, String) side, Color color, Dec? rate) {
     final bal = c['balance'] as Map;
     final owes = widget.owes;
     final main = [for (final cur in ['USD', 'UZS']) if (side(bal, cur).isPositive) money(side(bal, cur).toApi(), cur)];
@@ -406,6 +406,17 @@ class _DebtScreenState extends State<DebtScreen> {
             if (other.isNotEmpty)
               Text('${owes ? 'Он должен вам' : 'Вы должны ему'}: ${other.join(' и ')}',
                   style: const TextStyle(color: AppColors.muted, fontSize: 14)),
+            if (other.isNotEmpty && rate != null) ...[
+              const SizedBox(height: 6),
+              Builder(builder: (_) {
+                // итог обеих валют по курсу ЦБ: плюс — клиент должен вам
+                final net = Dec.parse(bal['USD']) + Dec.parse(bal['UZS']).div(rate, 2);
+                final who = net.isPositive ? 'он должен вам' : (net.isNegative ? 'вы должны ему' : 'в расчёте');
+                final amt = net.isZero ? '' : ' ≈ ${money((net.isNegative ? Dec.zero - net : net).toApi(), 'USD')}';
+                return Text('Итого по курсу ЦБ: $who$amt',
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600));
+              }),
+            ],
           ]),
         ),
       ),
