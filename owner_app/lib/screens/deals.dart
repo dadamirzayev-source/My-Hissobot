@@ -7,8 +7,9 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'client_card.dart';
 import 'requests.dart';
+import '../l10n.dart';
 
-String dealName(Map t) => '${t['direction'] == 'in' ? 'Покупка' : 'Передача'} №${t['id']}';
+String dealName(Map t) => tr('${t['direction'] == 'in' ? 'Покупка' : 'Передача'} №${t['id']}', '${t['direction'] == 'in' ? 'Xarid' : 'Berish'} №${t['id']}');
 
 /// Изменить количество и цену сделки до подтверждения. После этого её снова подтверждает клиент.
 Future<bool> editDeal(BuildContext context, Map t) async {
@@ -34,12 +35,12 @@ Future<bool> editDeal(BuildContext context, Map t) async {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Изменить: ${dealName(t).toLowerCase()}',
+                tr('Изменить: ${dealName(t).toLowerCase()}', 'O‘zgartirish: ${dealName(t)}'),
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'После изменения сделку снова подтверждает клиент.',
+              Text(
+                tr('После изменения сделку снова подтверждает клиент.', 'O‘zgartirilgandan keyin bitimni mijoz qayta tasdiqlaydi.'),
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
               ),
               for (final i in items) ...[
@@ -52,7 +53,7 @@ Future<bool> editDeal(BuildContext context, Map t) async {
                       child: TextField(
                         controller: q[i['id']],
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Количество, шт', isDense: true),
+                        decoration: InputDecoration(labelText: tr('Количество, шт', 'Soni, dona'), isDense: true),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -60,7 +61,7 @@ Future<bool> editDeal(BuildContext context, Map t) async {
                       child: TextField(
                         controller: p[i['id']],
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: curLabel[i['currency']]),
+                        decoration: InputDecoration(labelText: tr('Цена за шт', 'Bir dona narxi'), isDense: true, suffixText: curLabel[i['currency']]),
                       ),
                     ),
                   ],
@@ -71,7 +72,7 @@ Future<bool> editDeal(BuildContext context, Map t) async {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+                    child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Отмена', 'Bekor'))),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -81,13 +82,13 @@ Future<bool> editDeal(BuildContext context, Map t) async {
                           final qq = Dec.tryParse(q[i['id']]!.text);
                           final pp = Dec.tryParse(p[i['id']]!.text);
                           if (qq == null || !qq.isPositive || qq != qq.round(0)) {
-                            return set(() => err = '«${i['product']}»: количество — целое число больше нуля');
+                            return set(() => err = tr('«${i['product']}»: количество — целое число больше нуля', '«${i['product']}»: soni — noldan katta butun son'));
                           }
-                          if (pp == null || pp.isNegative) return set(() => err = '«${i['product']}»: укажите цену');
+                          if (pp == null || pp.isNegative) return set(() => err = tr('«${i['product']}»: укажите цену', '«${i['product']}»: narxini kiriting'));
                         }
                         Navigator.pop(ctx, true);
                       },
-                      child: const Text('Сохранить'),
+                      child: Text(tr('Сохранить', 'Saqlash')),
                     ),
                   ),
                 ],
@@ -109,15 +110,15 @@ Future<bool> editDeal(BuildContext context, Map t) async {
   ];
   final r = await guard(context, () => Api.i.patch('/api/transfers/${t['id']}', {'items': changes}));
   if (r == null || !context.mounted) return false;
-  showOk(context, 'Изменено. Клиент получит сделку на подтверждение');
+  showOk(context, tr('Изменено. Клиент получит сделку на подтверждение', 'O‘zgartirildi. Mijoz bitimni tasdiqlash uchun oladi'));
   return true;
 }
 
 Future<bool> decideDeal(BuildContext context, Map t, bool approve) async {
   final c = await askComment(
     context,
-    '${approve ? 'Подтвердить' : 'Отклонить'} ${dealName(t).toLowerCase()}?',
-    approve ? 'Подтвердить' : 'Отклонить',
+    tr('${approve ? 'Подтвердить' : 'Отклонить'} ${dealName(t).toLowerCase()}?', '${dealName(t)}: ${approve ? 'tasdiqlaysizmi' : 'rad etasizmi'}?'),
+    approve ? tr('Подтвердить', 'Tasdiqlash') : tr('Отклонить', 'Rad etish'),
   );
   if (c == null || !context.mounted) return false;
   final r = await guard(
@@ -125,12 +126,12 @@ Future<bool> decideDeal(BuildContext context, Map t, bool approve) async {
     () => Api.i.post('/api/transfers/${t['id']}/decision', {'approve': approve, 'comment': c.comment}),
   );
   if (r == null || !context.mounted) return false;
-  showOk(context, r['changed'] == true ? 'Готово' : (r['message'] ?? 'Сделка уже обработана'));
+  showOk(context, r['changed'] == true ? tr('Готово', 'Tayyor') : (r['message'] ?? tr('Сделка уже обработана', 'Bitim allaqachon ko‘rib chiqilgan')));
   return true;
 }
 
 Future<bool> cancelDeal(BuildContext context, Map t) async {
-  final c = await askComment(context, 'Отменить ${dealName(t).toLowerCase()}?', 'Отменить');
+  final c = await askComment(context, tr('Отменить ${dealName(t).toLowerCase()}?', '${dealName(t)} bekor qilinsinmi?'), tr('Отменить', 'Bekor qilish'));
   if (c == null || !context.mounted) return false;
   return await guard(context, () => Api.i.post('/api/transfers/${t['id']}/cancel', {'comment': c.comment})) != null;
 }
@@ -173,10 +174,10 @@ class DealCard extends StatelessWidget {
           const SizedBox(height: 6),
           for (final i in t['items'] as List)
             Text(
-              '${i['product']} — ${qty(i['qty'])} шт × ${money(i['unit_price'], i['currency'])} = ${money(i['line_total'], i['currency'])}',
+              tr('${i['product']} — ${qty(i['qty'])} шт × ${money(i['unit_price'], i['currency'])} = ${money(i['line_total'], i['currency'])}', '${i['product']} — ${qty(i['qty'])} dona × ${money(i['unit_price'], i['currency'])} = ${money(i['line_total'], i['currency'])}'),
             ),
           Text(
-            'Итого: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}',
+            tr('Итого: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}', 'Jami: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}'),
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
@@ -184,10 +185,10 @@ class DealCard extends StatelessWidget {
             mine
                 ? (t['created_by'] == 'client'
                       ? (t['direction'] == 'in'
-                            ? 'Клиент отдал вам товар — подтвердите получение'
-                            : 'Клиент пишет, что получил от вас товар — подтвердите')
-                      : 'Клиент изменил сделку — ждёт вашего подтверждения')
-                : 'Ждёт подтверждения клиента',
+                            ? tr('Клиент отдал вам товар — подтвердите получение', 'Mijoz sizga tovar berdi — olganingizni tasdiqlang')
+                            : tr('Клиент пишет, что получил от вас товар — подтвердите', 'Mijoz sizdan tovar olganini yozmoqda — tasdiqlang'))
+                      : tr('Клиент изменил сделку — ждёт вашего подтверждения', 'Mijoz bitimni o‘zgartirdi — tasdig‘ingizni kutmoqda'))
+                : tr('Ждёт подтверждения клиента', 'Mijoz tasdig‘ini kutmoqda'),
             style: TextStyle(color: mine ? AppColors.orange : AppColors.muted, fontSize: 13),
           ),
           const SizedBox(height: 8),
@@ -200,27 +201,27 @@ class DealCard extends StatelessWidget {
                 onPressed: () async {
                   if (await editDeal(context, t)) onChanged();
                 },
-                child: const Text('Изменить'),
+                child: Text(tr('Изменить', 'O‘zgartirish')),
               ),
               if (mine) ...[
                 TextButton(
                   onPressed: () async {
                     if (await decideDeal(context, t, false)) onChanged();
                   },
-                  child: const Text('Отклонить'),
+                  child: Text(tr('Отклонить', 'Rad etish')),
                 ),
                 FilledButton(
                   onPressed: () async {
                     if (await decideDeal(context, t, true)) onChanged();
                   },
-                  child: const Text('Подтвердить'),
+                  child: Text(tr('Подтвердить', 'Tasdiqlash')),
                 ),
               ] else
                 TextButton(
                   onPressed: () async {
                     if (await cancelDeal(context, t)) onChanged();
                   },
-                  child: const Text('Отменить'),
+                  child: Text(tr('Отменить', 'Bekor qilish')),
                 ),
             ],
           ),
@@ -254,7 +255,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
   @override
   Widget build(BuildContext context) {
     return GlowScaffold(
-      appBar: AppBar(title: const Text('Ждут подтверждения')),
+      appBar: AppBar(title: Text(tr('Ждут подтверждения', 'Tasdiq kutilmoqda'))),
       body: Loader(
         future: _f,
         onRefresh: _refresh,
@@ -265,11 +266,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
           return ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              _header('Ждут вашего подтверждения (${mine.length})', AppColors.orange),
+              _header(tr('Ждут вашего подтверждения (${mine.length})', 'Sizning tasdig‘ingizni kutmoqda (${mine.length})'), AppColors.orange),
               if (mine.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('Ничего нет', textAlign: TextAlign.center),
+                  child: Text(tr('Ничего нет', 'Hech narsa yo‘q'), textAlign: TextAlign.center),
                 ),
               for (final r in mine)
                 r['type'] == 'transfer'
@@ -277,11 +278,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
                     : r['type'] == 'payout'
                     ? PayoutCard(r, onChanged: _refresh)
                     : RequestCard(r, onChanged: _refresh),
-              _header('Ждут подтверждения клиента (${theirs.length + payouts.length})', AppColors.accentLight),
+              _header(tr('Ждут подтверждения клиента (${theirs.length + payouts.length})', 'Mijoz tasdig‘ini kutmoqda (${theirs.length + payouts.length})'), AppColors.accentLight),
               if (theirs.isEmpty && payouts.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('Ничего нет', textAlign: TextAlign.center),
+                  child: Text(tr('Ничего нет', 'Hech narsa yo‘q'), textAlign: TextAlign.center),
                 ),
               for (final t in theirs) DealCard(t, onChanged: _refresh),
               for (final p in payouts) PayoutCard(p, onChanged: _refresh),
@@ -318,7 +319,7 @@ class _DebtScreenState extends State<DebtScreen> {
   Widget build(BuildContext context) {
     final owes = widget.owes;
     return GlowScaffold(
-      appBar: AppBar(title: Text(owes ? 'Вы должны клиентам' : 'Клиенты должны вам')),
+      appBar: AppBar(title: Text(owes ? tr('Вы должны клиентам', 'Siz mijozlarga qarzsiz') : tr('Клиенты должны вам', 'Mijozlar sizga qarz'))),
       body: Loader(
         future: _f,
         onRefresh: () async => setState(() => _f = _load()),
@@ -354,7 +355,7 @@ class _DebtScreenState extends State<DebtScreen> {
               GlassCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(owes ? 'Всего вы должны клиентам:' : 'Всего клиенты должны вам:',
+                  Text(owes ? tr('Всего вы должны клиентам:', 'Jami siz mijozlarga qarzsiz:') : tr('Всего клиенты должны вам:', 'Jami mijozlar sizga qarz:'),
                       style: const TextStyle(color: AppColors.muted, fontSize: 14)),
                   const SizedBox(height: 6),
                   if (totUsd.isPositive) big(totUsd, 'USD'),
@@ -362,16 +363,17 @@ class _DebtScreenState extends State<DebtScreen> {
                   if (!totUsd.isPositive && !totUzs.isPositive) big(Dec.zero, 'USD'),
                   if (hasRate && totUsd.isPositive && totUzs.isPositive) ...[
                     const SizedBox(height: 6),
-                    Text('вместе ≈ ${money(usdEq(totUsd, totUzs).toApi(), 'USD')} '
-                        '(курс ЦБ: \$1 = ${money(rate.toApi(), 'UZS')})',
+                    Text(tr('вместе ≈ ${money(usdEq(totUsd, totUzs).toApi(), 'USD')} '
+                        '(курс ЦБ: \$1 = ${money(rate.toApi(), 'UZS')})', 'birga ≈ ${money(usdEq(totUsd, totUzs).toApi(), 'USD')} '
+                        '(MB kursi: \$1 = ${money(rate.toApi(), 'UZS')})'),
                         style: const TextStyle(color: AppColors.muted, fontSize: 13)),
                   ],
                 ]),
               ),
               if (rows.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(24),
-                  child: Text('Таких клиентов нет', textAlign: TextAlign.center),
+                  child: Text(tr('Таких клиентов нет', 'Bunday mijozlar yo‘q'), textAlign: TextAlign.center),
                 ),
               for (final c in rows) _clientRow(context, c, side, color, hasRate ? rate : null),
             ],
@@ -401,19 +403,19 @@ class _DebtScreenState extends State<DebtScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c['name'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text('${owes ? 'Вы должны' : 'Должен вам'}: ${main.join(' и ')}',
+            Text(tr('${owes ? 'Вы должны' : 'Должен вам'}: ${main.join(' и ')}', '${owes ? 'Siz qarzsiz' : 'Sizga qarz'}: ${main.join(' va ')}'),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: color)),
             if (other.isNotEmpty)
-              Text('${owes ? 'Он должен вам' : 'Вы должны ему'}: ${other.join(' и ')}',
+              Text(tr('${owes ? 'Он должен вам' : 'Вы должны ему'}: ${other.join(' и ')}', '${owes ? 'U sizga qarz' : 'Siz unga qarzsiz'}: ${other.join(' va ')}'),
                   style: const TextStyle(color: AppColors.muted, fontSize: 14)),
             if (other.isNotEmpty && rate != null) ...[
               const SizedBox(height: 6),
               Builder(builder: (_) {
                 // итог обеих валют по курсу ЦБ: плюс — клиент должен вам
                 final net = Dec.parse(bal['USD']) + Dec.parse(bal['UZS']).div(rate, 2);
-                final who = net.isPositive ? 'он должен вам' : (net.isNegative ? 'вы должны ему' : 'в расчёте');
+                final who = net.isPositive ? tr('он должен вам', 'u sizga qarz') : (net.isNegative ? tr('вы должны ему', 'siz unga qarzsiz') : tr('в расчёте', 'hisob teng'));
                 final amt = net.isZero ? '' : ' ≈ ${money((net.isNegative ? Dec.zero - net : net).toApi(), 'USD')}';
-                return Text('Итого по курсу ЦБ: $who$amt',
+                return Text(tr('Итого по курсу ЦБ: $who$amt', 'MB kursi bo‘yicha jami: $who$amt'),
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600));
               }),
             ],
@@ -440,7 +442,7 @@ class PayoutCard extends StatelessWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: Text('Изменить «отдал деньги» №${p['id']}'),
+          title: Text(tr('Изменить «отдал деньги» №${p['id']}', '«Pul berdim» №${p['id']} ni o‘zgartirish')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -448,26 +450,26 @@ class PayoutCard extends StatelessWidget {
                     cur = v;
                     manual = true;
                   })),
-              NumberField(amount, 'Сумма', suffix: curLabel[cur], onChanged: (t) {
+              NumberField(amount, tr('Сумма', 'Summa'), suffix: curLabel[cur], onChanged: (t) {
                 final g = guessCurrency(t);
                 if (!manual && g != null && g != cur) set(() => cur = g);
               }),
               TextField(
                 controller: comment,
-                decoration: const InputDecoration(labelText: 'Комментарий'),
+                decoration: InputDecoration(labelText: tr('Комментарий', 'Izoh')),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text(
-                  'Клиент получит новую версию и подтвердит её в боте.',
+                  tr('Клиент получит новую версию и подтвердит её в боте.', 'Mijoz yangi variantni oladi va botda tasdiqlaydi.'),
                   style: TextStyle(color: AppColors.muted, fontSize: 13),
                 ),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Сохранить')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Отмена', 'Bekor'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Сохранить', 'Saqlash'))),
           ],
         ),
       ),
@@ -483,7 +485,7 @@ class PayoutCard extends StatelessWidget {
       }),
     );
     if (r != null && context.mounted) {
-      showOk(context, 'Изменено. Клиент получил новую версию');
+      showOk(context, tr('Изменено. Клиент получил новую версию', 'O‘zgartirildi. Mijozga yangi variant bordi'));
       onChanged();
     }
   }
@@ -491,8 +493,8 @@ class PayoutCard extends StatelessWidget {
   Future<void> _decide(BuildContext context, bool approve) async {
     final cm = await askComment(
       context,
-      '${approve ? 'Подтвердить' : 'Отклонить'} №${p['id']}?',
-      approve ? 'Подтвердить' : 'Отклонить',
+      tr('${approve ? 'Подтвердить' : 'Отклонить'} №${p['id']}?', '№${p['id']}: ${approve ? 'tasdiqlaysizmi' : 'rad etasizmi'}?'),
+      approve ? tr('Подтвердить', 'Tasdiqlash') : tr('Отклонить', 'Rad etish'),
     );
     if (cm == null || !context.mounted) return;
     final r = await guard(
@@ -500,13 +502,13 @@ class PayoutCard extends StatelessWidget {
       () => Api.i.post('/api/payouts/${p['id']}/decision', {'approve': approve, 'comment': cm.comment}),
     );
     if (r != null && context.mounted) {
-      showOk(context, r['changed'] == true ? 'Готово' : (r['message'] ?? 'Уже обработано'));
+      showOk(context, r['changed'] == true ? tr('Готово', 'Tayyor') : (r['message'] ?? tr('Уже обработано', 'Allaqachon ko‘rib chiqilgan')));
       onChanged();
     }
   }
 
   Future<void> _cancel(BuildContext context) async {
-    final cm = await askComment(context, 'Отменить «отдал деньги» №${p['id']}?', 'Отменить');
+    final cm = await askComment(context, tr('Отменить «отдал деньги» №${p['id']}?', '«Pul berdim» №${p['id']} bekor qilinsinmi?'), tr('Отменить', 'Bekor qilish'));
     if (cm == null || !context.mounted) return;
     if (await guard(context, () => Api.i.post('/api/payouts/${p['id']}/cancel', {'comment': cm.comment})) != null) {
       onChanged();
@@ -527,7 +529,7 @@ class PayoutCard extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Отдал деньги №${p['id']}${showClient && p['client'] != null ? ' · ${p['client']}' : ''}',
+                  tr('Отдал деньги №${p['id']}${showClient && p['client'] != null ? ' · ${p['client']}' : ''}', 'Pul berdim №${p['id']}${showClient && p['client'] != null ? ' · ${p['client']}' : ''}'),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
@@ -536,10 +538,10 @@ class PayoutCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(money(p['amount'], p['currency']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           if ((p['owner_comment'] ?? '').toString().isNotEmpty) Text('💬 ${p['owner_comment']}'),
-          if ((p['client_comment'] ?? '').toString().isNotEmpty) Text('💬 Клиент: ${p['client_comment']}'),
+          if ((p['client_comment'] ?? '').toString().isNotEmpty) Text(tr('💬 Клиент: ${p['client_comment']}', '💬 Mijoz: ${p['client_comment']}')),
           const SizedBox(height: 4),
           Text(
-            byClient ? 'Клиент пишет, что получил от вас деньги — подтвердите' : 'Ждёт подтверждения клиента',
+            byClient ? tr('Клиент пишет, что получил от вас деньги — подтвердите', 'Mijoz sizdan pul olganini yozmoqda — tasdiqlang') : tr('Ждёт подтверждения клиента', 'Mijoz tasdig‘ini kutmoqda'),
             style: TextStyle(color: byClient ? AppColors.orange : AppColors.muted, fontSize: 13),
           ),
           const SizedBox(height: 8),
@@ -548,11 +550,11 @@ class PayoutCard extends StatelessWidget {
             spacing: 8,
             children: [
               if (byClient) ...[
-                TextButton(onPressed: () => _decide(context, false), child: const Text('Отклонить')),
-                FilledButton(onPressed: () => _decide(context, true), child: const Text('Подтвердить')),
+                TextButton(onPressed: () => _decide(context, false), child: Text(tr('Отклонить', 'Rad etish'))),
+                FilledButton(onPressed: () => _decide(context, true), child: Text(tr('Подтвердить', 'Tasdiqlash'))),
               ] else ...[
-                TextButton(onPressed: () => _edit(context), child: const Text('Изменить')),
-                TextButton(onPressed: () => _cancel(context), child: const Text('Отменить')),
+                TextButton(onPressed: () => _edit(context), child: Text(tr('Изменить', 'O‘zgartirish'))),
+                TextButton(onPressed: () => _cancel(context), child: Text(tr('Отменить', 'Bekor qilish'))),
               ],
             ],
           ),

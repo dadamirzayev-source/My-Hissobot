@@ -6,6 +6,7 @@ import 'package:ota_update/ota_update.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../update.dart';
+import '../l10n.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onLogout;
@@ -49,7 +50,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _checked = true;
       });
     } catch (e) {
-      if (mounted) setState(() => _status = 'Не удалось проверить: нет связи с сайтом обновлений.');
+      if (mounted) setState(() => _status = tr('Не удалось проверить: нет связи с сайтом обновлений.', 'Tekshirib bo‘lmadi: yangilanish sayti bilan aloqa yo‘q.'));
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -60,7 +61,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (u == null) return;
     setState(() {
       _progress = 0;
-      _status = 'Скачивание…';
+      _status = tr('Скачивание…', 'Yuklab olinmoqda…');
     });
     _sub?.cancel();
     _sub = Updater.install(u).listen((e) {
@@ -70,19 +71,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           case OtaStatus.DOWNLOADING:
             final p = double.tryParse(e.value ?? '') ?? 0;
             _progress = p / 100;
-            _status = 'Скачивание… ${p.toStringAsFixed(0)}%';
+            _status = tr('Скачивание… ${p.toStringAsFixed(0)}%', 'Yuklab olinmoqda… ${p.toStringAsFixed(0)}%');
           case OtaStatus.INSTALLING:
           case OtaStatus.INSTALLATION_DONE:
             _progress = null;
-            _status = 'Откроется окно установки. Нажмите «Обновить» / «Установить».';
+            _status = tr('Откроется окно установки. Нажмите «Обновить» / «Установить».', 'O‘rnatish oynasi ochiladi. «Обновить» / «Установить» (Yangilash / O‘rnatish) ni bosing.');
           case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
             _progress = null;
-            _status = 'Разрешите установку из этого приложения (Android спросит) и нажмите «Обновить» ещё раз.';
+            _status = tr('Разрешите установку из этого приложения (Android спросит) и нажмите «Обновить» ещё раз.', 'Bu ilovadan o‘rnatishga ruxsat bering (Android so‘raydi) va «Yangilash»ni yana bosing.');
           case OtaStatus.ALREADY_RUNNING_ERROR:
-            _status = 'Обновление уже скачивается.';
+            _status = tr('Обновление уже скачивается.', 'Yangilanish allaqachon yuklanmoqda.');
           default:
             _progress = null;
-            _status = 'Не получилось скачать обновление. Проверьте интернет и попробуйте ещё раз.';
+            _status = tr('Не получилось скачать обновление. Проверьте интернет и попробуйте ещё раз.', 'Yangilanishni yuklab bo‘lmadi. Internetni tekshiring va yana urinib ko‘ring.');
         }
       });
     });
@@ -92,30 +93,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final busy = _progress != null;
     return GlowScaffold(
-      appBar: AppBar(title: const Text('Настройки')),
+      appBar: AppBar(title: Text(tr('Настройки', 'Sozlamalar'))),
       body: ListView(padding: const EdgeInsets.only(top: 8, bottom: 24), children: [
         GlassCard(
           padding: const EdgeInsets.all(18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Row(children: [
-              IconTile(Icons.system_update_rounded),
+              IconTile(Icons.translate_rounded),
               SizedBox(width: 14),
-              Text('Обновление приложения', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+              Text('Язык / Til', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             ]),
             const SizedBox(height: 14),
-            Text('Установлена версия: ${_current?.label ?? '…'}', style: const TextStyle(color: AppColors.muted)),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'ru', label: Text('Русский')),
+                  ButtonSegment(value: 'uz', label: Text('O‘zbekcha')),
+                ],
+                selected: {appLang.value},
+                onSelectionChanged: (v) async {
+                  await setLang(v.first);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ),
+          ]),
+        ),
+        GlassCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              IconTile(Icons.system_update_rounded),
+              SizedBox(width: 14),
+              Text(tr('Обновление приложения', 'Ilovani yangilash'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            ]),
+            const SizedBox(height: 14),
+            Text(tr('Установлена версия: ${_current?.label ?? '…'}', 'O‘rnatilgan versiya: ${_current?.label ?? '…'}'), style: const TextStyle(color: AppColors.muted)),
             const SizedBox(height: 10),
             if (_checking)
-              const Text('Проверяю…')
+              Text(tr('Проверяю…', 'Tekshirilmoqda…'))
             else if (_update != null) ...[
-              Text('Есть новая версия: ${_update!.latest.label}',
+              Text(tr('Есть новая версия: ${_update!.latest.label}', 'Yangi versiya bor: ${_update!.latest.label}'),
                   style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w600)),
               if (_update!.notes.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text('Что нового: ${_update!.notes}'),
+                Text(tr('Что нового: ${_update!.notes}', 'Yangiliklar: ${_update!.notes}')),
               ],
             ] else if (_checked)
-              const Text('У вас последняя версия ✓', style: TextStyle(color: AppColors.green)),
+              Text(tr('У вас последняя версия ✓', 'Sizda oxirgi versiya ✓'), style: TextStyle(color: AppColors.green)),
             if (_status != null) ...[
               const SizedBox(height: 10),
               Text(_status!),
@@ -131,7 +158,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: FilledButton.icon(
                   onPressed: busy ? null : _install,
                   icon: const Icon(Icons.download_rounded),
-                  label: const Text('Обновить'),
+                  label: Text(tr('Обновить', 'Yangilash')),
                 ),
               )
             else
@@ -140,7 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _checking ? null : _check,
                   icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Проверить обновления'),
+                  label: Text(tr('Проверить обновления', 'Yangilanishlarni tekshirish')),
                 ),
               ),
           ]),
@@ -149,12 +176,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(children: [
             ListTile(
               leading: const IconTile(Icons.dns_outlined, size: 40),
-              title: const Text('Сервер'),
+              title: Text(tr('Сервер', 'Server')),
               subtitle: Text(Api.i.server),
             ),
             ListTile(
               leading: const IconTile(Icons.logout_rounded, color: AppColors.red, size: 40),
-              title: const Text('Выйти из аккаунта'),
+              title: Text(tr('Выйти из аккаунта', 'Akkauntdan chiqish')),
               onTap: widget.onLogout,
             ),
           ]),

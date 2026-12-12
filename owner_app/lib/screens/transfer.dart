@@ -5,6 +5,7 @@ import '../dec.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 /// Строка передачи: товар из каталога (productId) или вписанный вручную.
 class _Line {
@@ -54,7 +55,7 @@ class _TransferScreenState extends State<TransferScreen> {
   bool _busy = false;
 
   String get _dir => widget.purchase ? 'in' : 'out';
-  String get _verb => widget.purchase ? 'Покупка' : 'Передача';
+  String get _verb => widget.purchase ? tr('Покупка', 'Xarid') : tr('Передача', 'Berish');
 
   Dec _standard(Map p) {
     if (widget.purchase) {
@@ -80,7 +81,7 @@ class _TransferScreenState extends State<TransferScreen> {
     var cur = line?.currency ?? product?['currency'] ?? preset?['currency'] ?? 'USD';
     var manual = line != null; // при правке строки валюту не трогаем
     String? err;
-    final title = line?.name ?? product?['name'] ?? 'Товар не из каталога';
+    final title = line?.name ?? product?['name'] ?? tr('Товар не из каталога', 'Katalogda yo‘q tovar');
     return showModalBottomSheet<_Line>(
       context: context,
       isScrollControlled: true,
@@ -90,20 +91,20 @@ class _TransferScreenState extends State<TransferScreen> {
         void save() {
           final q = Dec.tryParse(qtyC.text);
           final pr = Dec.tryParse(priceC.text);
-          if (free && name.text.trim().isEmpty) return set(() => err = 'Напишите название товара');
-          if (q == null || !q.isPositive) return set(() => err = 'Укажите количество');
-          if (q != q.round(0)) return set(() => err = 'Количество — целое число штук');
-          if (pr == null || pr.isNegative) return set(() => err = 'Укажите цену за единицу');
+          if (free && name.text.trim().isEmpty) return set(() => err = tr('Напишите название товара', 'Tovar nomini yozing'));
+          if (q == null || !q.isPositive) return set(() => err = tr('Укажите количество', 'Sonini kiriting'));
+          if (q != q.round(0)) return set(() => err = tr('Количество — целое число штук', 'Soni — butun son (dona)'));
+          if (pr == null || pr.isNegative) return set(() => err = tr('Укажите цену за единицу', 'Bir dona narxini kiriting'));
           if (!widget.purchase && product != null) {
             final avail = Dec.parse(product['available']) - _reserved(product['id']) + (line?.qty ?? Dec.zero);
-            if (q > avail) return set(() => err = 'На складе можно взять только ${qty(avail.toApi())} ${product['unit']}');
+            if (q > avail) return set(() => err = tr('На складе можно взять только ${qty(avail.toApi())} ${product['unit']}', 'Omborda faqat ${qty(avail.toApi())} ${product['unit']} olish mumkin'));
           }
           Navigator.pop(
               ctx,
               _Line(
                 productId: line?.productId ?? product?['id'],
                 name: free ? name.text.trim() : title,
-                unit: free ? 'шт' : (line?.unit ?? product!['unit']),
+                unit: free ? tr('шт', 'dona') : (line?.unit ?? product!['unit']),
                 currency: cur,
                 qty: q,
                 price: pr.round(2),
@@ -118,7 +119,7 @@ class _TransferScreenState extends State<TransferScreen> {
           controller: qtyC,
           autofocus: !free,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Количество, шт', isDense: true),
+          decoration: InputDecoration(labelText: tr('Количество, шт', 'Soni, dona'), isDense: true),
         );
         final priceField = TextField(
           controller: priceC,
@@ -128,7 +129,7 @@ class _TransferScreenState extends State<TransferScreen> {
             if (free && !manual && g != null) cur = g;
           }),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: 'Цена за ед.', isDense: true, suffixText: curLabel[cur]),
+          decoration: InputDecoration(labelText: tr('Цена за ед.', 'Bir dona narxi'), isDense: true, suffixText: curLabel[cur]),
         );
         // Нижняя панель: поднимается над клавиатурой, всё помещается и прокручивается.
         return Padding(
@@ -142,10 +143,10 @@ class _TransferScreenState extends State<TransferScreen> {
               ],
               if (free) ...[
                 TextField(controller: name, autofocus: line == null, textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(labelText: 'Наименование', isDense: true)),
+                    decoration: InputDecoration(labelText: tr('Наименование', 'Nomi'), isDense: true)),
                 gap,
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  const Text('Валюта:', style: TextStyle(color: AppColors.muted)),
+                  Text(tr('Валюта:', 'Valyuta:'), style: TextStyle(color: AppColors.muted)),
                   const SizedBox(width: 10),
                   currencyPicker(cur, (v) => set(() {
                         cur = v;
@@ -161,13 +162,13 @@ class _TransferScreenState extends State<TransferScreen> {
               ]),
               if (std != null) ...[
                 const SizedBox(height: 6),
-                Text(changed ? 'Эта цена запомнится для клиента (стандартная ${money(std.toApi(), cur)})'
-                    : 'Стандартная цена: ${money(std.toApi(), cur)}',
+                Text(changed ? tr('Эта цена запомнится для клиента (стандартная ${money(std.toApi(), cur)})', 'Bu narx mijoz uchun eslab qolinadi (standart ${money(std.toApi(), cur)})')
+                    : tr('Стандартная цена: ${money(std.toApi(), cur)}', 'Standart narx: ${money(std.toApi(), cur)}'),
                     style: TextStyle(color: changed ? AppColors.orange : AppColors.muted, fontSize: 13)),
               ],
               if (last != null) ...[
                 const SizedBox(height: 6),
-                Text('Прошлая цена: ${money(last.toApi(), cur)}',
+                Text(tr('Прошлая цена: ${money(last.toApi(), cur)}', 'Oldingi narx: ${money(last.toApi(), cur)}'),
                     style: const TextStyle(color: AppColors.muted, fontSize: 13)),
               ],
               if (err != null) ...[
@@ -176,9 +177,9 @@ class _TransferScreenState extends State<TransferScreen> {
               ],
               gap,
               Row(children: [
-                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена'))),
+                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Отмена', 'Bekor')))),
                 const SizedBox(width: 10),
-                Expanded(child: FilledButton(onPressed: save, child: Text(line == null ? 'Добавить' : 'Сохранить'))),
+                Expanded(child: FilledButton(onPressed: save, child: Text(line == null ? tr('Добавить', 'Qo‘shish') : tr('Сохранить', 'Saqlash')))),
               ]),
             ]),
           ),
@@ -218,7 +219,7 @@ class _TransferScreenState extends State<TransferScreen> {
 
   Future<void> _send() async {
     if (_lines.isEmpty) {
-      showError(context, ApiError('Добавьте хотя бы один товар'));
+      showError(context, ApiError(tr('Добавьте хотя бы один товар', 'Kamida bitta tovar qo‘shing')));
       return;
     }
     if (!await checkBigUsd(context, _totals) || !mounted) return;
@@ -234,7 +235,7 @@ class _TransferScreenState extends State<TransferScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (r != null) {
-      showOk(context, '$_verb №${r['id']} записана. Клиент получил уведомление');
+      showOk(context, tr('$_verb №${r['id']} записана. Клиент получил уведомление', '$_verb №${r['id']} yozildi. Mijozga xabar bordi'));
       Navigator.pop(context, true);
     }
   }
@@ -242,7 +243,7 @@ class _TransferScreenState extends State<TransferScreen> {
   @override
   Widget build(BuildContext context) {
     return GlowScaffold(
-      appBar: AppBar(title: Text('${widget.purchase ? 'Купил у' : 'Передать'}: ${widget.clientName}')),
+      appBar: AppBar(title: Text(tr('${widget.purchase ? 'Купил у' : 'Передать'}: ${widget.clientName}', '${widget.purchase ? 'Sotib oldim' : 'Berish'}: ${widget.clientName}'))),
       body: Loader(
         future: _f,
         onRefresh: () async => setState(() => _f = _load()),
@@ -256,12 +257,12 @@ class _TransferScreenState extends State<TransferScreen> {
             Expanded(
               child: ListView(padding: const EdgeInsets.only(bottom: 12), children: [
                 if (_lines.isNotEmpty)
-                  Section('${widget.purchase ? 'Покупаю' : 'Передаю'} (${_lines.length})', icon: Icons.shopping_basket_outlined, [
+                  Section(tr('${widget.purchase ? 'Покупаю' : 'Передаю'} (${_lines.length})', '${widget.purchase ? 'Sotib olaman' : 'Beraman'} (${_lines.length})'), icon: Icons.shopping_basket_outlined, [
                     for (var i = 0; i < _lines.length; i++)
                       ListTile(
                         dense: true,
                         onTap: () => _edit(i),
-                        title: Text(_lines[i].name + (_lines[i].productId == null ? ' · не из каталога' : '')),
+                        title: Text(_lines[i].name + (_lines[i].productId == null ? tr(' · не из каталога', ' · katalogda yo‘q') : '')),
                         subtitle: Text('${qty(_lines[i].qty.toApi())} ${_lines[i].unit} × '
                             '${money(_lines[i].price.toApi(), _lines[i].currency)} = '
                             '${money(_lines[i].total.toApi(), _lines[i].currency)}'),
@@ -274,7 +275,7 @@ class _TransferScreenState extends State<TransferScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                   child: TextField(
-                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Найти товар в каталоге'),
+                    decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: tr('Найти товар в каталоге', 'Katalogdan tovar topish')),
                     onChanged: (v) => setState(() => _q = v.toLowerCase()),
                   ),
                 ),
@@ -282,24 +283,24 @@ class _TransferScreenState extends State<TransferScreen> {
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.edit_note_rounded),
-                    label: const Text('Товара нет в каталоге — вписать вручную'),
+                    label: Text(tr('Товара нет в каталоге — вписать вручную', 'Tovar katalogda yo‘q — qo‘lda yozish')),
                     onPressed: _addFree,
                   ),
                 ),
                 if (mine.isNotEmpty)
-                  Section(widget.purchase ? 'Раньше покупал у этого клиента' : 'Раньше вписывал вручную',
+                  Section(widget.purchase ? tr('Раньше покупал у этого клиента', 'Avval bu mijozdan sotib olganlarim') : tr('Раньше вписывал вручную', 'Avval qo‘lda yozganlarim'),
                       icon: Icons.history_rounded, iconColor: AppColors.purple, [
                     for (final it in mine)
                       ListTile(
                         dense: true,
                         onTap: () => _addPreset(it),
                         title: Text(it['name']),
-                        subtitle: Text('прошлая цена ${money(it['price'], it['currency'])}'),
+                        subtitle: Text(tr('прошлая цена ${money(it['price'], it['currency'])}', 'oldingi narx ${money(it['price'], it['currency'])}')),
                         trailing: const Icon(Icons.add_circle_outline, color: AppColors.accentLight),
                       ),
                   ]),
                 if (list.isEmpty)
-                  const Padding(padding: EdgeInsets.all(16), child: Text('В каталоге ничего не найдено', textAlign: TextAlign.center)),
+                  Padding(padding: EdgeInsets.all(16), child: Text(tr('В каталоге ничего не найдено', 'Katalogda hech narsa topilmadi'), textAlign: TextAlign.center)),
                 for (final p in list)
                   Builder(builder: (_) {
                     final a = agreed['${p['id']}'];
@@ -310,10 +311,10 @@ class _TransferScreenState extends State<TransferScreen> {
                       onTap: none ? null : () => _add(p, agreed),
                       title: Text(p['name']),
                       subtitle: Text([
-                        a != null ? 'цена клиента ${money(a, p['currency'])}' : money(_standard(p).toApi(), p['currency']),
+                        a != null ? tr('цена клиента ${money(a, p['currency'])}', 'mijoz narxi ${money(a, p['currency'])}') : money(_standard(p).toApi(), p['currency']),
                         widget.purchase
-                            ? 'на складе ${qty(p['stock'])} ${p['unit']}'
-                            : (none ? 'нет на складе' : 'можно передать ${qty(avail.toApi())} ${p['unit']}'),
+                            ? tr('на складе ${qty(p['stock'])} ${p['unit']}', 'omborda ${qty(p['stock'])} ${p['unit']}')
+                            : (none ? tr('нет на складе', 'omborda yo‘q') : tr('можно передать ${qty(avail.toApi())} ${p['unit']}', 'berish mumkin ${qty(avail.toApi())} ${p['unit']}')),
                       ].join(' · ')),
                       trailing: Icon(Icons.add_circle_outline, color: none ? AppColors.muted : AppColors.accentLight),
                     );
@@ -323,9 +324,9 @@ class _TransferScreenState extends State<TransferScreen> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: Column(children: [
-                TextField(controller: _comment, decoration: const InputDecoration(labelText: 'Комментарий для клиента')),
+                TextField(controller: _comment, decoration: InputDecoration(labelText: tr('Комментарий для клиента', 'Mijoz uchun izoh'))),
                 const SizedBox(height: 8),
-                Text(totals.isEmpty ? 'Ничего не выбрано' : 'Итого: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}',
+                Text(totals.isEmpty ? tr('Ничего не выбрано', 'Hech narsa tanlanmagan') : tr('Итого: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}', 'Jami: ${totals.entries.map((e) => money(e.value.toApi(), e.key)).join(' + ')}'),
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -334,7 +335,7 @@ class _TransferScreenState extends State<TransferScreen> {
                     onPressed: _busy || _lines.isEmpty ? null : _send,
                     child: Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Text(widget.purchase ? 'Записать покупку' : 'Записать передачу')),
+                        child: Text(widget.purchase ? tr('Записать покупку', 'Xaridni yozish') : tr('Записать передачу', 'Berishni yozish'))),
                   ),
                 ),
               ]),

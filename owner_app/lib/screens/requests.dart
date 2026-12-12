@@ -5,19 +5,20 @@ import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'deals.dart';
+import '../l10n.dart';
 
 /// Подтверждение или отклонение заявки на оплату/возврат с комментарием.
 Future<bool> decideRequest(BuildContext context, Map req, bool approve) async {
   final isPay = req['type'] == 'payment';
   final title = approve
-      ? (isPay ? 'Подтвердить оплату №${req['id']}?' : 'Принять возврат №${req['id']}?')
-      : (isPay ? 'Отклонить оплату №${req['id']}?' : 'Отклонить возврат №${req['id']}?');
-  final c = await askComment(context, title, approve ? 'Подтвердить' : 'Отклонить');
+      ? (isPay ? tr('Подтвердить оплату №${req['id']}?', 'To‘lov №${req['id']} ni tasdiqlaysizmi?') : tr('Принять возврат №${req['id']}?', 'Qaytarish №${req['id']} ni qabul qilasizmi?'))
+      : (isPay ? tr('Отклонить оплату №${req['id']}?', 'To‘lov №${req['id']} ni rad etasizmi?') : tr('Отклонить возврат №${req['id']}?', 'Qaytarish №${req['id']} ni rad etasizmi?'));
+  final c = await askComment(context, title, approve ? tr('Подтвердить', 'Tasdiqlash') : tr('Отклонить', 'Rad etish'));
   if (c == null || !context.mounted) return false;
   final path = isPay ? '/api/payments/${req['id']}/decision' : '/api/returns/${req['id']}/decision';
   final r = await guard(context, () => Api.i.post(path, {'approve': approve, 'comment': c.comment}));
   if (r == null || !context.mounted) return false;
-  showOk(context, r['changed'] == true ? 'Готово' : (r['message'] ?? 'Заявка уже обработана'));
+  showOk(context, r['changed'] == true ? tr('Готово', 'Tayyor') : (r['message'] ?? tr('Заявка уже обработана', 'Ariza allaqachon ko‘rib chiqilgan')));
   return true;
 }
 
@@ -42,7 +43,7 @@ class RequestCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                '${isPay ? 'Оплата' : 'Возврат'} №${req['id']}${showClient ? ' · ${req['client']}' : ''}',
+                tr('${isPay ? 'Оплата' : 'Возврат'} №${req['id']}${showClient ? ' · ${req['client']}' : ''}', '${isPay ? 'To‘lov' : 'Qaytarish'} №${req['id']}${showClient ? ' · ${req['client']}' : ''}'),
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
@@ -58,10 +59,10 @@ class RequestCard extends StatelessWidget {
           if ((req['client_comment'] ?? '').toString().isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('Клиент: «${req['client_comment']}»', style: const TextStyle(fontStyle: FontStyle.italic)),
+              child: Text(tr('Клиент: «${req['client_comment']}»', 'Mijoz: «${req['client_comment']}»'), style: const TextStyle(fontStyle: FontStyle.italic)),
             ),
           if ((req['owner_comment'] ?? '').toString().isNotEmpty)
-            Text('Вы: «${req['owner_comment']}»', style: const TextStyle(fontStyle: FontStyle.italic)),
+            Text(tr('Вы: «${req['owner_comment']}»', 'Siz: «${req['owner_comment']}»'), style: const TextStyle(fontStyle: FontStyle.italic)),
           if (!pending) Text(statusText[req['status']] ?? req['status'], style: TextStyle(color: AppColors.muted)),
           if (pending)
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -69,14 +70,14 @@ class RequestCard extends StatelessWidget {
                 onPressed: () async {
                   if (await decideRequest(context, req, false)) onChanged();
                 },
-                child: const Text('Отклонить'),
+                child: Text(tr('Отклонить', 'Rad etish')),
               ),
               const SizedBox(width: 8),
               FilledButton(
                 onPressed: () async {
                   if (await decideRequest(context, req, true)) onChanged();
                 },
-                child: Text(isPay ? 'Подтвердить' : 'Принять'),
+                child: Text(isPay ? tr('Подтвердить', 'Tasdiqlash') : tr('Принять', 'Qabul qilish')),
               ),
             ]),
         ]),
@@ -138,19 +139,19 @@ class _RequestsTabState extends State<RequestsTab> {
         final dash = data['dash'] as Map;
         final reqs = data['requests'] as List;
         return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-          Section('Итоги', icon: Icons.bar_chart_rounded, [
-            _row(Icons.people_alt_rounded, AppColors.accentLight, 'Клиенты должны вам',
+          Section(tr('Итоги', 'Natijalar'), icon: Icons.bar_chart_rounded, [
+            _row(Icons.people_alt_rounded, AppColors.accentLight, tr('Клиенты должны вам', 'Mijozlar sizga qarz'),
                 _both(dash['debt']), onTap: () => _open(const DebtScreen())),
             if (dash['prepaid']['USD'] != '0.00' || dash['prepaid']['UZS'] != '0.00')
-              _row(Icons.account_balance_wallet_rounded, AppColors.purple, 'Вы должны клиентам',
+              _row(Icons.account_balance_wallet_rounded, AppColors.purple, tr('Вы должны клиентам', 'Siz mijozlarga qarzsiz'),
                   _both(dash['prepaid']), onTap: () => _open(const DebtScreen(owes: true))),
             _row(Icons.hourglass_top_rounded, AppColors.orange,
-                'Ждут подтверждения\nвас: ${dash['wait_owner'] ?? 0} · клиента: ${dash['wait_client'] ?? 0}', null,
+                tr('Ждут подтверждения\nвас: ${dash['wait_owner'] ?? 0} · клиента: ${dash['wait_client'] ?? 0}', 'Tasdiq kutilmoqda\nsizning: ${dash['wait_owner'] ?? 0} · mijozning: ${dash['wait_client'] ?? 0}'), null,
                 onTap: () => _open(const WaitingScreen())),
             if (dash['rate'] != null)
-              _row(Icons.sync_rounded, AppColors.green, 'Курс ЦБ: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}', null),
+              _row(Icons.sync_rounded, AppColors.green, tr('Курс ЦБ: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}', 'MB kursi: 1 USD = ${money(dash['rate']['usd_uzs'], 'UZS')}'), null),
           ]),
-          if (reqs.isEmpty) const EmptyState('Новых заявок на оплату\nи возврат нет'),
+          if (reqs.isEmpty) EmptyState(tr('Новых заявок на оплату\nи возврат нет', 'To‘lov va qaytarish bo‘yicha\nyangi arizalar yo‘q')),
           for (final r in reqs)
             r['type'] == 'transfer'
                 ? DealCard(r, onChanged: _refresh)

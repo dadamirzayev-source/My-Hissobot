@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
+import 'l10n.dart';
 
 class ApiError implements Exception {
   final String message;
@@ -73,7 +74,7 @@ class Api {
       body = null;
     }
     if (r.statusCode >= 200 && r.statusCode < 300) return body;
-    final msg = (body is Map && body['detail'] is String) ? body['detail'] as String : 'Ошибка сервера (${r.statusCode})';
+    final msg = (body is Map && body['detail'] is String) ? body['detail'] as String : tr('Ошибка сервера (${r.statusCode})', 'Server xatosi (${r.statusCode})');
     if (r.statusCode == 401 && token != null) {
       await clearSession();
       onUnauthorized?.call();
@@ -87,9 +88,9 @@ class Api {
     } on ApiError {
       rethrow;
     } on TimeoutException {
-      throw ApiError('Сервер не ответил за 15 секунд. Проверьте интернет и нажмите «Повторить»');
+      throw ApiError(tr('Сервер не ответил за 15 секунд. Проверьте интернет и нажмите «Повторить»', 'Server 15 soniyada javob bermadi. Internetni tekshiring va «Qayta urinish»ni bosing'));
     } catch (_) {
-      throw ApiError('Нет связи с сервером. Проверьте интернет и адрес сервера');
+      throw ApiError(tr('Нет связи с сервером. Проверьте интернет и адрес сервера', 'Server bilan aloqa yo‘q. Internet va server manzilini tekshiring'));
     }
   }
 

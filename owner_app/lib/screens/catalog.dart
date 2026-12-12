@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'product_edit.dart';
+import '../l10n.dart';
 
 class CatalogTab extends StatefulWidget {
   const CatalogTab({super.key});
@@ -51,7 +52,7 @@ class _CatalogTabState extends State<CatalogTab> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Поиск товара'),
+                decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: tr('Поиск товара', 'Tovar qidirish')),
                 onChanged: (v) => setState(() => _q = v.toLowerCase()),
               ),
             ),
@@ -61,7 +62,7 @@ class _CatalogTabState extends State<CatalogTab> {
               child: Row(children: [
                 Padding(
                   padding: const EdgeInsets.all(4),
-                  child: ChoiceChip(label: const Text('Все'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
+                  child: ChoiceChip(label: Text(tr('Все', 'Hammasi')), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
                 ),
                 for (final c in cats)
                   Padding(
@@ -70,16 +71,16 @@ class _CatalogTabState extends State<CatalogTab> {
                   ),
                 Padding(
                   padding: const EdgeInsets.all(4),
-                  child: FilterChip(label: const Text('Скрытые'), selected: _hidden, onSelected: (v) => setState(() => _hidden = v)),
+                  child: FilterChip(label: Text(tr('Скрытые', 'Yashirin')), selected: _hidden, onSelected: (v) => setState(() => _hidden = v)),
                 ),
               ]),
             ),
-            if (list.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Товаров нет', textAlign: TextAlign.center)),
+            if (list.isEmpty) Padding(padding: EdgeInsets.all(24), child: Text(tr('Товаров нет', 'Tovarlar yo‘q'), textAlign: TextAlign.center)),
             for (final p in list)
               ListTile(
                 leading: ProductThumb(p['photo_url']),
-                title: Text(p['name'] + (p['is_active'] == true ? '' : ' (скрыт)')),
-                subtitle: Text([p['category'], 'остаток ${qty(p['stock'])} ${p['unit']}'].whereType<String>().join(' · ')),
+                title: Text(p['name'] + (p['is_active'] == true ? '' : tr(' (скрыт)', ' (yashirin)'))),
+                subtitle: Text([p['category'], tr('остаток ${qty(p['stock'])} ${p['unit']}', 'qoldiq ${qty(p['stock'])} ${p['unit']}')].whereType<String>().join(' · ')),
                 trailing: Text(money(p['price'], p['currency']), style: const TextStyle(fontSize: 16)),
                 onTap: () => _open(p['id']),
               ),

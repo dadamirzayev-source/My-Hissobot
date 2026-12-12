@@ -1,4 +1,5 @@
 import 'dec.dart';
+import 'l10n.dart';
 
 String _group(String digits) {
   final b = StringBuffer();
@@ -19,7 +20,7 @@ String money(Object? amount, String currency) {
   final whole = _group(parts[0]);
   final body = (currency == 'UZS' && frac == '00') ? whole : '$whole,$frac';
   final sign = neg ? '−' : '';
-  return currency == 'USD' ? '$sign\$$body' : '$sign$body сум';
+  return currency == 'USD' ? '$sign\$$body' : tr('$sign$body сум', '$sign$body so‘m');
 }
 
 /// "3.000" → "3"; "2.500" → "2,5"
@@ -35,8 +36,8 @@ String qty(Object? q) {
 /// Баланс: плюс — клиент должен вам, минус — вы должны клиенту
 String balanceText(Object? amount, String currency) {
   final d = Dec.parse(amount?.toString());
-  if (d.isPositive) return 'долг ${money(amount, currency)}';
-  if (d.isNegative) return 'вы должны ${money((Dec.zero - d).toApi(), currency)}';
+  if (d.isPositive) return tr('долг ${money(amount, currency)}', 'qarz ${money(amount, currency)}');
+  if (d.isNegative) return tr('вы должны ${money((Dec.zero - d).toApi(), currency)}', 'siz qarzsiz ${money((Dec.zero - d).toApi(), currency)}');
   return '0';
 }
 
@@ -48,10 +49,10 @@ String dateTime(String? iso) {
   return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}';
 }
 
-const statusText = {
-  'pending': 'ждёт решения',
-  'confirmed': 'подтверждена',
-  'approved': 'подтверждена',
-  'rejected': 'отклонена',
-  'cancelled': 'отменена',
+Map<String, String> get statusText => {
+  'pending': tr('ждёт решения', 'qaror kutilmoqda'),
+  'confirmed': tr('подтверждена', 'tasdiqlangan'),
+  'approved': tr('подтверждена', 'tasdiqlangan'),
+  'rejected': tr('отклонена', 'rad etilgan'),
+  'cancelled': tr('отменена', 'bekor qilingan'),
 };

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'l10n.dart';
 
 /// Где лежит последняя сборка (страница загрузки на GitHub Pages).
 const updateBase = 'https://dadamirzayev-source.github.io/My-Hissobot/apk';
@@ -11,7 +12,7 @@ class AppVersion {
   final String version;
   final int build;
   const AppVersion(this.version, this.build);
-  String get label => '$version (сборка $build)';
+  String get label => tr('$version (сборка $build)', '$version (yig‘ma $build)');
 }
 
 class UpdateInfo {
@@ -34,7 +35,7 @@ class Updater {
     final r = await http
         .get(Uri.parse('$updateBase/version.json?t=${DateTime.now().millisecondsSinceEpoch}'))
         .timeout(const Duration(seconds: 15));
-    if (r.statusCode != 200) throw Exception('Не удалось проверить обновления (код ${r.statusCode})');
+    if (r.statusCode != 200) throw Exception(tr('Не удалось проверить обновления (код ${r.statusCode})', 'Yangilanishlarni tekshirib bo‘lmadi (kod ${r.statusCode})'));
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     final latest = AppVersion('${j['version'] ?? ''}', (j['build'] as num?)?.toInt() ?? 0);
     if (latest.build <= now.build) return null;

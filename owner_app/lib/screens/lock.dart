@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../theme.dart';
 import 'login.dart';
+import '../l10n.dart';
 
 String _hash(String pin) => sha256.convert(utf8.encode('hissobot:$pin')).toString();
 
@@ -38,7 +39,7 @@ class _LockScreenState extends State<LockScreen> {
     _saved = await Api.i.readSecret('pin');
     setState(() {
       _setup = widget.setup || _saved == null;
-      _hint = _setup ? 'Придумайте PIN-код из 4 цифр' : 'Введите PIN-код';
+      _hint = _setup ? tr('Придумайте PIN-код из 4 цифр', '4 raqamli PIN-kod o‘ylab toping') : tr('Введите PIN-код', 'PIN-kodni kiriting');
     });
     if (!_setup) _biometric();
   }
@@ -46,7 +47,7 @@ class _LockScreenState extends State<LockScreen> {
   Future<void> _biometric() async {
     try {
       if (!await _auth.isDeviceSupported()) return;
-      final ok = await _auth.authenticate(localizedReason: 'Вход в Nano Energy');
+      final ok = await _auth.authenticate(localizedReason: tr('Вход в Nano Energy', 'Nano Energy ga kirish'));
       if (ok) _open();
     } catch (_) {/* нет отпечатка — остаётся PIN */}
   }
@@ -65,7 +66,7 @@ class _LockScreenState extends State<LockScreen> {
         setState(() {
           _first = _pin;
           _pin = '';
-          _hint = 'Повторите PIN-код';
+          _hint = tr('Повторите PIN-код', 'PIN-kodni takrorlang');
         });
       } else if (_first == _pin) {
         await Api.i.writeSecret('pin', _hash(_pin));
@@ -74,7 +75,7 @@ class _LockScreenState extends State<LockScreen> {
         setState(() {
           _first = null;
           _pin = '';
-          _hint = 'PIN-коды не совпали. Придумайте PIN-код из 4 цифр';
+          _hint = tr('PIN-коды не совпали. Придумайте PIN-код из 4 цифр', 'PIN-kodlar mos kelmadi. 4 raqamli PIN-kod o‘ylab toping');
         });
       }
       return;
@@ -92,7 +93,7 @@ class _LockScreenState extends State<LockScreen> {
     }
     setState(() {
       _pin = '';
-      _hint = 'Неверный PIN. Осталось попыток: ${5 - _errors}';
+      _hint = tr('Неверный PIN. Осталось попыток: ${5 - _errors}', 'PIN noto‘g‘ri. Qolgan urinishlar: ${5 - _errors}');
     });
   }
 

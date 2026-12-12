@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'l10n.dart';
 import 'theme.dart';
 import 'screens/home.dart';
 import 'screens/lock.dart';
@@ -11,6 +12,7 @@ final navKey = GlobalKey<NavigatorState>();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Api.i.load();
+  await loadLang();
   Api.i.onUnauthorized = () {
     navKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
   };

@@ -12,6 +12,7 @@ import 'correct.dart';
 import 'deals.dart';
 import 'requests.dart';
 import 'transfer.dart';
+import '../l10n.dart';
 
 /// Карточка клиента: баланс, товары на руках, ожидающие заявки, история с комментариями.
 class ClientCard extends StatefulWidget {
@@ -43,15 +44,15 @@ class _ClientCardState extends State<ClientCard> {
     void copy(BuildContext ctx) {
       Clipboard.setData(ClipboardData(text: link));
       Navigator.pop(ctx);
-      showOk(context, 'Ссылка скопирована');
+      showOk(context, tr('Ссылка скопирована', 'Havola nusxalandi'));
     }
 
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Приглашение в Telegram'),
+        title: Text(tr('Приглашение в Telegram', 'Telegramga taklif')),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Отправьте эту ссылку клиенту. Она одноразовая и действует 7 дней.'),
+          Text(tr('Отправьте эту ссылку клиенту. Она одноразовая и действует 7 дней.', 'Bu havolani mijozga yuboring. U bir martalik va 7 kun amal qiladi.')),
           const SizedBox(height: 12),
           // ссылка в рамке; нажатие по ней тоже копирует
           InkWell(
@@ -74,19 +75,19 @@ class _ClientCardState extends State<ClientCard> {
           FilledButton.icon(
             onPressed: () => copy(ctx),
             icon: const Icon(Icons.copy_rounded),
-            label: const Padding(padding: EdgeInsets.all(10), child: Text('Копировать ссылку')),
+            label: Padding(padding: EdgeInsets.all(10), child: Text(tr('Копировать ссылку', 'Havolani nusxalash'))),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
-              SharePlus.instance.share(ShareParams(text: 'Nano Energy — подключитесь к учёту: $link'));
+              SharePlus.instance.share(ShareParams(text: tr('Nano Energy — подключитесь к учёту: $link', 'Nano Energy — hisobga ulaning: $link')));
             },
             icon: const Icon(Icons.send_rounded),
-            label: const Padding(padding: EdgeInsets.all(10), child: Text('Отправить в Telegram')),
+            label: Padding(padding: EdgeInsets.all(10), child: Text(tr('Отправить в Telegram', 'Telegramda yuborish'))),
           ),
         ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Закрыть', 'Yopish')))],
       ),
     );
   }
@@ -100,27 +101,27 @@ class _ClientCardState extends State<ClientCard> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: Text(payout ? 'Отдал деньги клиенту' : 'Получил деньги'),
+          title: Text(payout ? tr('Отдал деньги клиенту', 'Mijozga pul berdim') : tr('Получил деньги', 'Pul oldim')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             currencyPicker(cur, (v) => set(() {
                   cur = v;
                   manual = true;
                 })),
-            NumberField(amount, 'Сумма', suffix: curLabel[cur], onChanged: (t) {
+            NumberField(amount, tr('Сумма', 'Summa'), suffix: curLabel[cur], onChanged: (t) {
               final g = guessCurrency(t);
               if (!manual && g != null && g != cur) set(() => cur = g);
             }),
             if (payout)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 8),
-                child: Text('Записывается сразу. Клиент получит уведомление с остатком.',
+                child: Text(tr('Записывается сразу. Клиент получит уведомление с остатком.', 'Darhol yoziladi. Mijozga qoldiq bilan xabar boradi.'),
                     style: TextStyle(color: AppColors.muted, fontSize: 13)),
               ),
-            TextField(controller: comment, decoration: const InputDecoration(labelText: 'Комментарий')),
+            TextField(controller: comment, decoration: InputDecoration(labelText: tr('Комментарий', 'Izoh'))),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Записать')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Отмена', 'Bekor'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Записать', 'Yozish'))),
           ],
         ),
       ),
@@ -130,7 +131,7 @@ class _ClientCardState extends State<ClientCard> {
     final r = await guard(context, () => Api.i.post('/api/clients/${widget.id}/${payout ? 'payouts' : 'payments'}',
         {'amount': numOrNull(amount) ?? '', 'currency': cur, 'comment': comment.text}));
     if (r != null && mounted) {
-      showOk(context, payout ? 'Записано. Клиент получил уведомление' : 'Оплата записана. Клиент получил уведомление');
+      showOk(context, payout ? tr('Записано. Клиент получил уведомление', 'Yozildi. Mijozga xabar bordi') : tr('Оплата записана. Клиент получил уведомление', 'To‘lov yozildi. Mijozga xabar bordi'));
       _refresh();
     }
   }
@@ -139,7 +140,7 @@ class _ClientCardState extends State<ClientCard> {
     if (v == 'edit' && _client != null) {
       if (await editClient(context, _client) != null) _refresh();
     } else if (v == 'unlink') {
-      final c = await askComment(context, 'Отвязать Telegram клиента?', 'Отвязать', hint: 'Причина (необязательно)');
+      final c = await askComment(context, tr('Отвязать Telegram клиента?', 'Mijozning Telegramini uzasizmi?'), tr('Отвязать', 'Uzish'), hint: tr('Причина (необязательно)', 'Sabab (ixtiyoriy)'));
       if (c == null || !mounted) return;
       if (await guard(context, () => Api.i.post('/api/clients/${widget.id}/unlink')) != null) _refresh();
     } else if (v == 'archive' && _client != null) {
@@ -153,14 +154,14 @@ class _ClientCardState extends State<ClientCard> {
   Widget build(BuildContext context) {
     return GlowScaffold(
       appBar: AppBar(
-        title: Text(_client?['name'] ?? 'Клиент'),
+        title: Text(_client?['name'] ?? tr('Клиент', 'Mijoz')),
         actions: [
           PopupMenuButton<String>(
             onSelected: _menu,
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'edit', child: Text('Изменить')),
-              if (_client?['telegram_linked'] == true) const PopupMenuItem(value: 'unlink', child: Text('Отвязать Telegram')),
-              PopupMenuItem(value: 'archive', child: Text(_client?['archived'] == true ? 'Вернуть из архива' : 'В архив')),
+              PopupMenuItem(value: 'edit', child: Text(tr('Изменить', 'O‘zgartirish'))),
+              if (_client?['telegram_linked'] == true) PopupMenuItem(value: 'unlink', child: Text(tr('Отвязать Telegram', 'Telegramni uzish'))),
+              PopupMenuItem(value: 'archive', child: Text(_client?['archived'] == true ? tr('Вернуть из архива', 'Arxivdan qaytarish') : tr('В архив', 'Arxivga'))),
             ],
           ),
         ],
@@ -174,7 +175,7 @@ class _ClientCardState extends State<ClientCard> {
           final pend = d['pending'] as Map;
           final history = d['history'] as List;
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-            Section('Баланс', icon: Icons.account_balance_wallet_outlined, [
+            Section(tr('Баланс', 'Balans'), icon: Icons.account_balance_wallet_outlined, [
               for (final cur in ['USD', 'UZS'])
                 ListTile(
                   dense: true,
@@ -187,8 +188,8 @@ class _ClientCardState extends State<ClientCard> {
                 leading: Icon(c['telegram_linked'] ? Icons.check_circle : Icons.link_off,
                     color: c['telegram_linked'] ? AppColors.green : AppColors.muted),
                 title: Text(c['telegram_linked']
-                    ? 'Telegram подключён${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}'
-                    : 'Telegram не подключён'),
+                    ? tr('Telegram подключён${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}', 'Telegram ulangan${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}')
+                    : tr('Telegram не подключён', 'Telegram ulanmagan')),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -196,7 +197,7 @@ class _ClientCardState extends State<ClientCard> {
                   if (c['telegram_linked'])
                     FilledButton.icon(
                       icon: const Icon(Icons.local_shipping_outlined),
-                      label: const Text('Передать товар'),
+                      label: Text(tr('Передать товар', 'Tovar berish')),
                       onPressed: () async {
                         final done = await Navigator.push(
                             context, MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'])));
@@ -204,12 +205,12 @@ class _ClientCardState extends State<ClientCard> {
                       },
                     )
                   else
-                    FilledButton.icon(icon: const Icon(Icons.send), label: const Text('Пригласить в Telegram'), onPressed: _invite),
-                  OutlinedButton.icon(icon: const Icon(Icons.payments_outlined), label: const Text('Получил деньги'), onPressed: _recordPayment),
+                    FilledButton.icon(icon: const Icon(Icons.send), label: Text(tr('Пригласить в Telegram', 'Telegramga taklif qilish')), onPressed: _invite),
+                  OutlinedButton.icon(icon: const Icon(Icons.payments_outlined), label: Text(tr('Получил деньги', 'Pul oldim')), onPressed: _recordPayment),
                   if (c['telegram_linked']) ...[
                     OutlinedButton.icon(
                       icon: const Icon(Icons.shopping_cart_outlined),
-                      label: const Text('Купил у клиента'),
+                      label: Text(tr('Купил у клиента', 'Mijozdan sotib oldim')),
                       onPressed: () async {
                         final done = await Navigator.push(context,
                             MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'], purchase: true)));
@@ -218,7 +219,7 @@ class _ClientCardState extends State<ClientCard> {
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.outbox_outlined),
-                      label: const Text('Отдал деньги'),
+                      label: Text(tr('Отдал деньги', 'Pul berdim')),
                       onPressed: () => _recordPayment(payout: true),
                     ),
                   ],
@@ -229,21 +230,21 @@ class _ClientCardState extends State<ClientCard> {
             for (final t in pend['transfers']) DealCard(t, onChanged: _refresh, showClient: false),
             for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),
             for (final r in pend['returns']) RequestCard({...r, 'type': 'return'}, onChanged: _refresh, showClient: false),
-            Section('История', icon: Icons.history, iconColor: AppColors.green, [
-              if (history.isEmpty) const ListTile(dense: true, title: Text('Пока пусто')),
+            Section(tr('История', 'Tarix'), icon: Icons.history, iconColor: AppColors.green, [
+              if (history.isEmpty) ListTile(dense: true, title: Text(tr('Пока пусто', 'Hozircha bo‘sh'))),
               for (final e in history)
                 ListTile(
                   dense: true,
                   leading: IconTile(e['actor'] == 'client' ? Icons.person_outline : Icons.storefront_outlined,
                       color: e['actor'] == 'client' ? AppColors.purple : AppColors.accentLight, size: 36),
-                  title: Text(e['text']),
+                  title: Text(tr(e['text'], e['text_uz'] ?? e['text'])),
                   subtitle: Text([
                     dateTime(e['created_at']),
                     if ((e['comment'] ?? '').toString().isNotEmpty) '💬 ${e['comment']}',
                   ].join('\n')),
                   trailing: fixableKinds.contains(e['kind'])
                       ? IconButton(
-                          tooltip: 'Исправить',
+                          tooltip: tr('Исправить', 'Tuzatish'),
                           icon: const Icon(Icons.edit_outlined, color: AppColors.muted, size: 20),
                           onPressed: () async {
                             if (await correctRecord(context, e['ref_type'], e['ref_id'])) _refresh();

@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'client_card.dart';
+import '../l10n.dart';
 
 class ClientsTab extends StatefulWidget {
   const ClientsTab({super.key});
@@ -39,7 +40,7 @@ class _ClientsTabState extends State<ClientsTab> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Поиск клиента'),
+            decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: tr('Поиск клиента', 'Mijoz qidirish')),
             onChanged: (v) => setState(() => _q = v.toLowerCase()),
           ),
         ),
@@ -49,7 +50,7 @@ class _ClientsTabState extends State<ClientsTab> {
             onRefresh: _refresh,
             builder: (data) {
               final list = (data as List).where((c) => c['name'].toString().toLowerCase().contains(_q)).toList();
-              if (list.isEmpty) return const Empty('Клиентов нет.\nНажмите «+», чтобы добавить', icon: Icons.person_add_alt_1);
+              if (list.isEmpty) return Empty(tr('Клиентов нет.\nНажмите «+», чтобы добавить', 'Mijozlar yo‘q.\nQo‘shish uchun «+» ni bosing'), icon: Icons.person_add_alt_1);
               return ListView.separated(
                 itemCount: list.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
@@ -61,7 +62,7 @@ class _ClientsTabState extends State<ClientsTab> {
                     leading: IconTile(c['telegram_linked'] ? Icons.person_rounded : Icons.person_off_outlined,
                         color: c['telegram_linked'] ? AppColors.accentLight : AppColors.muted),
                     title: Text(c['name']),
-                    subtitle: Text(lines.isEmpty ? 'Баланс 0' : lines.join(' · ')),
+                    subtitle: Text(lines.isEmpty ? tr('Баланс 0', 'Balans 0') : lines.join(' · ')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await Navigator.push(context, MaterialPageRoute(builder: (_) => ClientCard(c['id'])));
@@ -86,16 +87,16 @@ Future<Map?> editClient(BuildContext context, Map? client) {
   return showDialog<Map>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(client == null ? 'Новый клиент' : 'Изменить клиента'),
+      title: Text(client == null ? tr('Новый клиент', 'Yangi mijoz') : tr('Изменить клиента', 'Mijozni o‘zgartirish')),
       content: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Имя')),
-          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Телефон')),
-          TextField(controller: note, decoration: const InputDecoration(labelText: 'Заметка')),
+          TextField(controller: name, autofocus: true, decoration: InputDecoration(labelText: tr('Имя', 'Ism'))),
+          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr('Телефон', 'Telefon'))),
+          TextField(controller: note, decoration: InputDecoration(labelText: tr('Заметка', 'Eslatma'))),
         ]),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Отмена', 'Bekor'))),
         FilledButton(
           onPressed: () async {
             final body = {'name': name.text, 'phone': phone.text, 'note': note.text};
@@ -104,7 +105,7 @@ Future<Map?> editClient(BuildContext context, Map? client) {
                 : Api.i.patch('/api/clients/${client['id']}', body));
             if (r != null && ctx.mounted) Navigator.pop(ctx, r);
           },
-          child: const Text('Сохранить'),
+          child: Text(tr('Сохранить', 'Saqlash')),
         ),
       ],
     ),

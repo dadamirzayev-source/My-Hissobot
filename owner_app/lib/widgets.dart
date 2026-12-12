@@ -4,11 +4,12 @@ import 'api.dart';
 import 'dec.dart';
 import 'format.dart';
 import 'theme.dart';
+import 'l10n.dart';
 
 void showError(BuildContext context, Object e) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(e is ApiError ? e.message : 'Ошибка: $e'),
+    content: Text(e is ApiError ? e.message : tr('Ошибка: $e', 'Xato: $e')),
     backgroundColor: const Color(0xFF7A1F2E),
   ));
 }
@@ -51,7 +52,7 @@ class Loader extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(msg, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
-                FilledButton(onPressed: onRefresh, child: const Text('Повторить')),
+                FilledButton(onPressed: onRefresh, child: Text(tr('Повторить', 'Qayta urinish'))),
               ]),
             ),
           );
@@ -103,7 +104,8 @@ class CommentResult {
 
 /// Диалог «Подтвердить/Отклонить с комментарием». null — нажали «Отмена».
 Future<CommentResult?> askComment(BuildContext context, String title, String okText,
-    {String hint = 'Комментарий (необязательно)', bool required = false}) {
+    {String? hint, bool required = false}) {
+  hint ??= tr('Комментарий (необязательно)', 'Izoh (ixtiyoriy)');
   final c = TextEditingController();
   return showDialog<CommentResult>(
     context: context,
@@ -118,7 +120,7 @@ Future<CommentResult?> askComment(BuildContext context, String title, String okT
         decoration: InputDecoration(hintText: hint),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Отмена', 'Bekor'))),
         FilledButton(
           onPressed: () {
             if (required && c.text.trim().isEmpty) return;
@@ -147,7 +149,7 @@ class NumberField extends StatelessWidget {
         decoration: InputDecoration(labelText: label, suffixText: suffix),
         validator: (v) => (v == null || v.trim().isEmpty)
             ? null
-            : (Dec.tryParse(v) == null ? 'Введите число' : null),
+            : (Dec.tryParse(v) == null ? tr('Введите число', 'Son kiriting') : null),
       );
 }
 
@@ -165,11 +167,11 @@ Future<bool> checkBigUsd(BuildContext context, Map<String, Dec> totals) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Точно доллары?'),
-      content: Text('Сумма ${money(usd.toApi(), 'USD')} — в долларах.\nЕсли это сумы, нажмите «Исправить» и выберите UZS.'),
+      title: Text(tr('Точно доллары?', 'Rostdan dollarmi?')),
+      content: Text(tr('Сумма ${money(usd.toApi(), 'USD')} — в долларах.\nЕсли это сумы, нажмите «Исправить» и выберите UZS.', 'Summa ${money(usd.toApi(), 'USD')} — dollarda.\nAgar bu so‘m bo‘lsa, «Tuzatish»ni bosing va UZS ni tanlang.')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Исправить')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Да, доллары')),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Исправить', 'Tuzatish'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Да, доллары', 'Ha, dollar'))),
       ],
     ),
   );

@@ -5,6 +5,7 @@ import '../api.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'catalog.dart';
+import '../l10n.dart';
 
 /// Добавление и редактирование товара: фото, цена, валюта, закупочная цена (видите только вы).
 class ProductEdit extends StatefulWidget {
@@ -18,7 +19,7 @@ class _ProductEditState extends State<ProductEdit> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _sku = TextEditingController();
-  final _unit = TextEditingController(text: 'шт');
+  final _unit = TextEditingController(text: tr('шт', 'dona'));
   final _price = TextEditingController();
   final _cost = TextEditingController();
   final _desc = TextEditingController();
@@ -62,7 +63,7 @@ class _ProductEditState extends State<ProductEdit> {
   }
 
   Future<void> _addCategory() async {
-    final c = await askComment(context, 'Новая категория', 'Добавить', hint: 'Название', required: true);
+    final c = await askComment(context, tr('Новая категория', 'Yangi toifa'), tr('Добавить', 'Qo‘shish'), hint: tr('Название', 'Nomi'), required: true);
     if (c == null || !mounted) return;
     final r = await guard(context, () => Api.i.post('/api/categories', {'name': c.comment}));
     if (r != null) {
@@ -114,7 +115,7 @@ class _ProductEditState extends State<ProductEdit> {
       canPop: true,
       onPopInvokedWithResult: (_, _) {},
       child: GlowScaffold(
-        appBar: AppBar(title: Text(widget.id == null ? 'Новый товар' : 'Товар'), actions: [
+        appBar: AppBar(title: Text(widget.id == null ? tr('Новый товар', 'Yangi tovar') : tr('Товар', 'Tovar')), actions: [
           IconButton(onPressed: _busy ? null : _save, icon: const Icon(Icons.check)),
         ]),
         body: _loading
@@ -124,25 +125,25 @@ class _ProductEditState extends State<ProductEdit> {
                 child: ListView(padding: const EdgeInsets.all(16), children: [
                   Center(
                     child: _newPhoto != null
-                        ? const Column(children: [Icon(Icons.image, size: 64), Text('Новое фото выбрано')])
+                        ? Column(children: [Icon(Icons.image, size: 64), Text(tr('Новое фото выбрано', 'Yangi rasm tanlandi'))])
                         : ProductThumb(_photoUrl, size: 140),
                   ),
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    TextButton.icon(onPressed: () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera), label: const Text('Снять')),
-                    TextButton.icon(onPressed: () => _pick(ImageSource.gallery), icon: const Icon(Icons.photo_library), label: const Text('Галерея')),
+                    TextButton.icon(onPressed: () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera), label: Text(tr('Снять', 'Suratga olish'))),
+                    TextButton.icon(onPressed: () => _pick(ImageSource.gallery), icon: const Icon(Icons.photo_library), label: Text(tr('Галерея', 'Galereya'))),
                   ]),
                   TextFormField(
                     controller: _name,
-                    decoration: const InputDecoration(labelText: 'Название'),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Укажите название' : null,
+                    decoration: InputDecoration(labelText: tr('Название', 'Nomi')),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? tr('Укажите название', 'Nomini kiriting') : null,
                   ),
                   Row(children: [
                     Expanded(
                       child: DropdownButtonFormField<int?>(
                         initialValue: _category,
-                        decoration: const InputDecoration(labelText: 'Категория'),
+                        decoration: InputDecoration(labelText: tr('Категория', 'Toifa')),
                         items: [
-                          const DropdownMenuItem(value: null, child: Text('Без категории')),
+                          DropdownMenuItem(value: null, child: Text(tr('Без категории', 'Toifasiz'))),
                           for (final c in _cats) DropdownMenuItem(value: c['id'] as int, child: Text(c['name'])),
                         ],
                         onChanged: (v) => setState(() => _category = v),
@@ -151,12 +152,12 @@ class _ProductEditState extends State<ProductEdit> {
                     IconButton(onPressed: _addCategory, icon: const Icon(Icons.add)),
                   ]),
                   Row(children: [
-                    Expanded(flex: 2, child: NumberField(_price, 'Цена продажи')),
+                    Expanded(flex: 2, child: NumberField(_price, tr('Цена продажи', 'Sotish narxi'))),
                     const SizedBox(width: 12),
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: _currency,
-                        decoration: const InputDecoration(labelText: 'Валюта'),
+                        decoration: InputDecoration(labelText: tr('Валюта', 'Valyuta')),
                         items: const [
                           DropdownMenuItem(value: 'USD', child: Text(r'$')),
                           DropdownMenuItem(value: 'UZS', child: Text('SUM')),
@@ -165,25 +166,26 @@ class _ProductEditState extends State<ProductEdit> {
                       ),
                     ),
                   ]),
-                  NumberField(_cost, 'Себестоимость (закупка + карго), видите только вы', suffix: _currency),
+                  NumberField(_cost, tr('Себестоимость (закупка + карго), видите только вы', 'Tannarx (xarid + kargo), faqat siz ko‘rasiz'), suffix: _currency),
                   Row(children: [
-                    Expanded(child: TextFormField(controller: _sku, decoration: const InputDecoration(labelText: 'Артикул'))),
+                    Expanded(child: TextFormField(controller: _sku, decoration: InputDecoration(labelText: tr('Артикул', 'Artikul')))),
                     const SizedBox(width: 12),
-                    Expanded(child: TextFormField(controller: _unit, decoration: const InputDecoration(labelText: 'Ед. изм.'))),
+                    Expanded(child: TextFormField(controller: _unit, decoration: InputDecoration(labelText: tr('Ед. изм.', 'O‘lchov birligi')))),
                   ]),
-                  TextFormField(controller: _desc, maxLines: 3, minLines: 1, decoration: const InputDecoration(labelText: 'Описание')),
+                  TextFormField(controller: _desc, maxLines: 3, minLines: 1, decoration: InputDecoration(labelText: tr('Описание', 'Tavsif'))),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Показывать в каталоге'),
+                    title: Text(tr('Показывать в каталоге', 'Katalogda ko‘rsatish')),
                     value: _active,
                     onChanged: (v) => setState(() => _active = v),
                   ),
                   const SizedBox(height: 8),
-                  const Text('Остаток меняется только во вкладке «Склад» (пополнение с записью в журнал). '
-                      'Новая цена не меняет уже сделанные передачи.', style: TextStyle(color: AppColors.muted)),
+                  Text(tr('Остаток меняется только во вкладке «Склад» (пополнение с записью в журнал). '
+                      'Новая цена не меняет уже сделанные передачи.', 'Qoldiq faqat «Ombor» bo‘limida o‘zgaradi (jurnalga yozib to‘ldiriladi). '
+                      'Yangi narx avvalgi berishlarni o‘zgartirmaydi.'), style: TextStyle(color: AppColors.muted)),
                   const SizedBox(height: 16),
-                  FilledButton(onPressed: _busy ? null : _save, child: const Padding(
-                      padding: EdgeInsets.all(12), child: Text('Сохранить'))),
+                  FilledButton(onPressed: _busy ? null : _save, child: Padding(
+                      padding: EdgeInsets.all(12), child: Text(tr('Сохранить', 'Saqlash')))),
                   if (_changed) const SizedBox.shrink(),
                 ]),
               ),

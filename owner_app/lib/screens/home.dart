@@ -9,6 +9,7 @@ import 'login.dart';
 import 'requests.dart';
 import 'settings.dart';
 import 'stock.dart';
+import '../l10n.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,7 +19,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  static const _titles = ['Заявки', 'Клиенты', 'Каталог', 'Склад'];
+  static List<String> get _titles => [tr('Заявки', 'Arizalar'), tr('Клиенты', 'Mijozlar'), tr('Каталог', 'Katalog'), tr('Склад', 'Ombor')];
 
   bool _hasUpdate = false;
 
@@ -30,8 +31,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (u == null || !mounted) return;
       setState(() => _hasUpdate = true);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Доступна новая версия приложения (${u.latest.build})'),
-        action: SnackBarAction(label: 'Обновить', onPressed: _openSettings),
+        content: Text(tr('Доступна новая версия приложения (${u.latest.build})', 'Ilovaning yangi versiyasi bor (${u.latest.build})')),
+        action: SnackBarAction(label: tr('Обновить', 'Yangilash'), onPressed: _openSettings),
         duration: const Duration(seconds: 8),
       ));
     }).catchError((_) {});
@@ -57,7 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Text(_titles[_tab]),
         actions: [
           IconButton(
-            tooltip: 'Настройки',
+            tooltip: tr('Настройки', 'Sozlamalar'),
             icon: Badge(isLabelVisible: _hasUpdate, child: const Icon(Icons.settings_outlined)),
             onPressed: _openSettings,
           ),
@@ -72,11 +73,11 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: FloatingNavBar(
         index: _tab,
         onTap: (i) => setState(() => _tab = i),
-        items: const [
-          (Icons.notifications_none_rounded, 'Заявки'),
-          (Icons.people_outline_rounded, 'Клиенты'),
-          (Icons.category_outlined, 'Каталог'),
-          (Icons.inventory_2_outlined, 'Склад'),
+        items: [
+          (Icons.notifications_none_rounded, tr('Заявки', 'Arizalar')),
+          (Icons.people_outline_rounded, tr('Клиенты', 'Mijozlar')),
+          (Icons.category_outlined, tr('Каталог', 'Katalog')),
+          (Icons.inventory_2_outlined, tr('Склад', 'Ombor')),
         ],
       ),
     );

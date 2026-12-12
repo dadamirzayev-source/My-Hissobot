@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'home.dart';
 import 'lock.dart';
+import '../l10n.dart';
 
 /// Вход: адрес сервера + пароль, затем подтверждение в Telegram-боте.
 class LoginScreen extends StatefulWidget {
@@ -40,7 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     final id = r['request_id'] as String;
-    setState(() => _waiting = 'Откройте Telegram-бот и нажмите «✅ Разрешить»');
+    setState(() => _waiting = tr('Откройте Telegram-бот и нажмите «✅ Разрешить»', 'Telegram-botni oching va «✅ Ruxsat berish»ni bosing'));
     final started = DateTime.now();
     _timer = Timer.periodic(const Duration(seconds: 2), (t) async {
       try {
@@ -62,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
             _busy = false;
             _waiting = null;
           });
-          showError(context, ApiError(status == 'denied' ? 'Вход запрещён в боте' : 'Время ожидания истекло. Попробуйте ещё раз'));
+          showError(context, ApiError(status == 'denied' ? tr('Вход запрещён в боте', 'Botda kirish taqiqlandi') : tr('Время ожидания истекло. Попробуйте ещё раз', 'Kutish vaqti tugadi. Yana urinib ko‘ring')));
         }
       } catch (_) {/* сеть моргнула — пробуем дальше */}
     });
@@ -76,20 +77,20 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 40),
           Text('Nano Energy', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 8),
-          const Text('Вход владельца', textAlign: TextAlign.center),
+          Text(tr('Вход владельца', 'Kirish'), textAlign: TextAlign.center),
           const SizedBox(height: 32),
           TextField(
             controller: _server,
             enabled: !_busy,
             keyboardType: TextInputType.url,
-            decoration: const InputDecoration(labelText: 'Адрес сервера', border: OutlineInputBorder()),
+            decoration: InputDecoration(labelText: tr('Адрес сервера', 'Server manzili'), border: OutlineInputBorder()),
           ),
           const SizedBox(height: 16),
           TextField(
             controller: _password,
             enabled: !_busy,
             obscureText: true,
-            decoration: const InputDecoration(labelText: 'Пароль', border: OutlineInputBorder()),
+            decoration: InputDecoration(labelText: tr('Пароль', 'Parol'), border: OutlineInputBorder()),
             onSubmitted: (_) => _login(),
           ),
           const SizedBox(height: 24),
@@ -98,10 +99,10 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 16),
             Text(_waiting!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
           ] else ...[
-            FilledButton(onPressed: _busy ? null : _login, child: const Padding(
-              padding: EdgeInsets.all(12), child: Text('Войти'))),
+            FilledButton(onPressed: _busy ? null : _login, child: Padding(
+              padding: EdgeInsets.all(12), child: Text(tr('Войти', 'Kirish')))),
             const SizedBox(height: 16),
-            const Text('Забыли пароль? В Telegram-боте нажмите «🔑 Сменить пароль» и задайте новый.',
+            Text(tr('Забыли пароль? В Telegram-боте нажмите «🔑 Сменить пароль» и задайте новый.', 'Parolni unutdingizmi? Telegram-botda «🔑 Сменить пароль»ni bosing va yangisini kiriting.'),
                 textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 13)),
           ],
         ]),

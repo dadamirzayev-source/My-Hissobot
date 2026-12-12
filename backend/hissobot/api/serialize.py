@@ -115,7 +115,7 @@ def holding(h: Holding) -> dict:
 
 
 def event(e: HistoryEvent) -> dict:
-    return {"id": e.id, "kind": e.kind, "actor": e.actor, "text": e.text, "comment": e.comment,
+    return {"id": e.id, "kind": e.kind, "actor": e.actor, "text": e.text, "text_uz": e.text_uz, "comment": e.comment,
             "ref_type": e.ref_type, "ref_id": e.ref_id, "created_at": dt(e.created_at)}
 
 

@@ -5,6 +5,7 @@ import '../dec.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 /// Виды записей в истории, которые можно исправить после подтверждения.
 const fixableKinds = {
@@ -26,10 +27,10 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
   if (obj is! Map || !context.mounted) return false;
   final st = obj['status'];
   if (!(st == 'confirmed' || st == 'approved')) {
-    showError(context, ApiError('Эта запись ещё не подтверждена — исправлять паролем не нужно'));
+    showError(context, ApiError(tr('Эта запись ещё не подтверждена — исправлять паролем не нужно', 'Bu yozuv hali tasdiqlanmagan — parol bilan tuzatish shart emas')));
     return false;
   }
-  final title = {'transfer': 'Исправить сделку №$id', 'payment': 'Исправить оплату №$id', 'payout': 'Исправить «отдал деньги» №$id'}[refType]!;
+  final title = {'transfer': tr('Исправить сделку №$id', 'Bitim №$id ni tuzatish'), 'payment': tr('Исправить оплату №$id', 'To‘lov №$id ni tuzatish'), 'payout': tr('Исправить «отдал деньги» №$id', '«Pul berdim» №$id ni tuzatish')}[refType]!;
   final password = TextEditingController();
   final comment = TextEditingController();
   // деньги
@@ -55,7 +56,7 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            const Text('Запись уже подтверждена. Исправление сразу меняет баланс, клиент получит сообщение.',
+            Text(tr('Запись уже подтверждена. Исправление сразу меняет баланс, клиент получит сообщение.', 'Yozuv allaqachon tasdiqlangan. Tuzatish balansni darhol o‘zgartiradi, mijozga xabar boradi.'),
                 style: TextStyle(color: AppColors.muted, fontSize: 13)),
             const SizedBox(height: 12),
             if (refType != 'transfer') ...[
@@ -63,7 +64,7 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
                     cur = v;
                     manual = true;
                   })),
-              NumberField(amount, 'Сумма', suffix: curLabel[cur], onChanged: (t) {
+              NumberField(amount, tr('Сумма', 'Summa'), suffix: curLabel[cur], onChanged: (t) {
                 final g = guessCurrency(t);
                 if (!manual && g != null && g != cur) set(() => cur = g);
               }),
@@ -76,24 +77,24 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
               Row(children: [
                 Expanded(
                   child: TextField(controller: q[i['id']], keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Количество, шт', isDense: true)),
+                      decoration: InputDecoration(labelText: tr('Количество, шт', 'Soni, dona'), isDense: true)),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(controller: p[i['id']], keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(labelText: 'Цена за шт', isDense: true, suffixText: curLabel[c[i['id']]])),
+                      decoration: InputDecoration(labelText: tr('Цена за шт', 'Bir dona narxi'), isDense: true, suffixText: curLabel[c[i['id']]])),
                 ),
               ]),
             ],
             const SizedBox(height: 8),
-            TextField(controller: comment, decoration: const InputDecoration(labelText: 'Причина исправления')),
+            TextField(controller: comment, decoration: InputDecoration(labelText: tr('Причина исправления', 'Tuzatish sababi'))),
             TextField(controller: password, obscureText: true,
-                decoration: const InputDecoration(labelText: 'Ваш пароль', prefixIcon: Icon(Icons.lock_outline))),
+                decoration: InputDecoration(labelText: tr('Ваш пароль', 'Parolingiz'), prefixIcon: Icon(Icons.lock_outline))),
             const SizedBox(height: 14),
             Row(children: [
-              Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена'))),
+              Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Отмена', 'Bekor')))),
               const SizedBox(width: 10),
-              Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Исправить'))),
+              Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Исправить', 'Tuzatish')))),
             ]),
           ]),
         ),
@@ -114,7 +115,7 @@ Future<bool> correctRecord(BuildContext context, String refType, int id) async {
   }
   final r = await guard(context, () => Api.i.post('/api/${refType}s/$id/correct', body));
   if (r != null && context.mounted) {
-    showOk(context, 'Исправлено. Клиент получил сообщение');
+    showOk(context, tr('Исправлено. Клиент получил сообщение', 'Tuzatildi. Mijozga xabar bordi'));
     return true;
   }
   return false;
