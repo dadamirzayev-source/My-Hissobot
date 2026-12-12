@@ -120,10 +120,9 @@ class _RequestsTabState extends State<RequestsTab> {
     await _f;
   }
 
-  /// Итог в долларах по курсу; если курса нет — обе валюты.
-  String _inUsd(Object? usd, Map both) => usd != null
-      ? money(usd, 'USD')
-      : ['USD', 'UZS'].where((k) => both[k] != '0.00').map((k) => money(both[k], k)).join(' + ').ifEmpty(r'$0,00');
+  /// Суммы в каждой валюте отдельно, без пересчёта: «$926,00\n400 000 сум».
+  String _both(Map both) =>
+      ['USD', 'UZS'].where((k) => both[k] != '0.00').map((k) => money(both[k], k)).join('\n').ifEmpty(r'$0,00');
 
   Future<void> _open(Widget screen) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -140,11 +139,11 @@ class _RequestsTabState extends State<RequestsTab> {
         final reqs = data['requests'] as List;
         return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
           Section('Итоги', icon: Icons.bar_chart_rounded, [
-            _row(Icons.people_alt_rounded, AppColors.accentLight, 'Долг клиентов',
-                _inUsd(dash['debt_in_usd'], dash['debt']), onTap: () => _open(const DebtScreen())),
+            _row(Icons.people_alt_rounded, AppColors.accentLight, 'Клиенты должны вам',
+                _both(dash['debt']), onTap: () => _open(const DebtScreen())),
             if (dash['prepaid']['USD'] != '0.00' || dash['prepaid']['UZS'] != '0.00')
               _row(Icons.account_balance_wallet_rounded, AppColors.purple, 'Вы должны клиентам',
-                  _inUsd(dash['prepaid_in_usd'], dash['prepaid']), onTap: () => _open(const DebtScreen(owes: true))),
+                  _both(dash['prepaid']), onTap: () => _open(const DebtScreen(owes: true))),
             _row(Icons.hourglass_top_rounded, AppColors.orange,
                 'Ждут подтверждения\nвас: ${dash['wait_owner'] ?? 0} · клиента: ${dash['wait_client'] ?? 0}', null,
                 onTap: () => _open(const WaitingScreen())),

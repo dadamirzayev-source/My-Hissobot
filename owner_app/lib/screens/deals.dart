@@ -316,77 +316,98 @@ class _DebtScreenState extends State<DebtScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final owes = widget.owes;
     return GlowScaffold(
-      appBar: AppBar(title: Text(widget.owes ? 'Вы должны клиентам' : 'Долг клиентов')),
+      appBar: AppBar(title: Text(owes ? 'Вы должны клиентам' : 'Клиенты должны вам')),
       body: Loader(
         future: _f,
         onRefresh: () async => setState(() => _f = _load()),
         builder: (d) {
           final rate = d[1]['rate'] == null ? null : Dec.parse(d[1]['rate']['usd_uzs']);
-          Dec inUsd(Map bal) {
-            var usd = Dec.parse(bal['USD']);
-            final uzs = Dec.parse(bal['UZS']);
-            if (rate != null && rate.isPositive) usd = usd + uzs.div(rate, 2);
-            return widget.owes ? Dec.zero - usd : usd;
+          final hasRate = rate != null && rate.isPositive;
+          // сумма «нашей стороны» в валюте: на этом экране — только то, что должны вы (или вам)
+          Dec side(Map bal, String cur) {
+            final v = Dec.parse(bal[cur]);
+            final x = owes ? Dec.zero - v : v;
+            return x.isPositive ? x : Dec.zero;
           }
 
-          bool pick(Map bal) {
-            final u = Dec.parse(bal['USD']), z = Dec.parse(bal['UZS']);
-            return widget.owes ? (u.isNegative || z.isNegative) : (u.isPositive || z.isPositive);
-          }
+          Dec usdEq(Dec usd, Dec uzs) => hasRate ? usd + uzs.div(rate, 2) : usd;
 
-          final rows = (d[0] as List).where((c) => pick(c['balance'])).toList()
-            ..sort((a, b) => inUsd(b['balance']).compareTo(inUsd(a['balance'])));
-          var total = Dec.zero;
+          final rows = (d[0] as List)
+              .where((c) => side(c['balance'], 'USD').isPositive || side(c['balance'], 'UZS').isPositive)
+              .toList()
+            ..sort((a, b) => usdEq(side(b['balance'], 'USD'), side(b['balance'], 'UZS'))
+                .compareTo(usdEq(side(a['balance'], 'USD'), side(a['balance'], 'UZS'))));
+          var totUsd = Dec.zero, totUzs = Dec.zero;
           for (final c in rows) {
-            total = total + inUsd(c['balance']);
+            totUsd = totUsd + side(c['balance'], 'USD');
+            totUzs = totUzs + side(c['balance'], 'UZS');
           }
+          final color = owes ? AppColors.orange : AppColors.green;
+          Widget big(Dec v, String cur) => Text(money(v.toApi(), cur),
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: color));
+
           return ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
               GlassCard(
                 padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Text(
-                      money(total.toApi(), 'USD'),
-                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-                    ),
-                    Text(
-                      rate != null
-                          ? 'всего в долларах по курсу ЦБ ${money(rate.toApi(), 'UZS')}'
-                          : 'всего (курс ЦБ ещё не загружен)',
-                      style: const TextStyle(color: AppColors.muted, fontSize: 13),
-                    ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(owes ? 'Всего вы должны клиентам:' : 'Всего клиенты должны вам:',
+                      style: const TextStyle(color: AppColors.muted, fontSize: 14)),
+                  const SizedBox(height: 6),
+                  if (totUsd.isPositive) big(totUsd, 'USD'),
+                  if (totUzs.isPositive) big(totUzs, 'UZS'),
+                  if (!totUsd.isPositive && !totUzs.isPositive) big(Dec.zero, 'USD'),
+                  if (hasRate && totUsd.isPositive && totUzs.isPositive) ...[
+                    const SizedBox(height: 6),
+                    Text('вместе ≈ ${money(usdEq(totUsd, totUzs).toApi(), 'USD')} '
+                        '(курс ЦБ: \$1 = ${money(rate.toApi(), 'UZS')})',
+                        style: const TextStyle(color: AppColors.muted, fontSize: 13)),
                   ],
-                ),
+                ]),
               ),
               if (rows.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('Таких клиентов нет', textAlign: TextAlign.center),
                 ),
-              for (final c in rows)
-                GlassCard(
-                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                  child: ListTile(
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ClientCard(c['id']))),
-                    title: Text(c['name']),
-                    subtitle: Text(
-                      [
-                        'USD',
-                        'UZS',
-                      ].where((k) => c['balance'][k] != '0.00').map((k) => balanceText(c['balance'][k], k)).join(' · '),
-                    ),
-                    trailing: Text(
-                      money(inUsd(c['balance']).toApi(), 'USD'),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
+              for (final c in rows) _clientRow(context, c, side, color),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _clientRow(BuildContext context, Map c, Dec Function(Map, String) side, Color color) {
+    final bal = c['balance'] as Map;
+    final owes = widget.owes;
+    final main = [for (final cur in ['USD', 'UZS']) if (side(bal, cur).isPositive) money(side(bal, cur).toApi(), cur)];
+    // другая сторона в другой валюте — показываем отдельно, чтобы было видно всю картину
+    final other = <String>[];
+    for (final cur in ['USD', 'UZS']) {
+      final v = Dec.parse(bal[cur]);
+      final x = owes ? v : Dec.zero - v;
+      if (x.isPositive) other.add(money(x.toApi(), cur));
+    }
+    return GlassCard(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: InkWell(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ClientCard(c['id']))),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c['name'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('${owes ? 'Вы должны' : 'Должен вам'}: ${main.join(' и ')}',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: color)),
+            if (other.isNotEmpty)
+              Text('${owes ? 'Он должен вам' : 'Вы должны ему'}: ${other.join(' и ')}',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 14)),
+          ]),
+        ),
       ),
     );
   }
