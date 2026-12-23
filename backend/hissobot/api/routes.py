@@ -26,6 +26,7 @@ from hissobot.services import (
     stock,
     transfers,
 )
+from hissobot.money import fmt_money
 from hissobot.services.notify import Notifier
 
 
@@ -213,7 +214,35 @@ def create_client(body: sc.ClientIn, db: Session = Depends(get_db)):
 def client_card(client_id: int, db: Session = Depends(get_db)):
     c = clients.get_client(db, client_id)
     rep = reports.client_report(db, client_id)
-    return {"client": js.client(c), **js.report(rep)}
+    out = {"client": js.client(c), **js.report(rep)}
+    rate = rates.latest(db)
+    bal = rep["balance"]
+    out["rate"] = {"usd_uzs": js.m(rate.usd_uzs), "date": rate.on_date.isoformat()} if rate and rate.usd_uzs else None
+    # итог в долларах по курсу ЦБ: плюс — клиент должен, минус — вы должны клиенту
+    out["total_usd"] = (js.m((Decimal(bal.get("USD", 0)) + Decimal(bal.get("UZS", 0)) / Decimal(rate.usd_uzs))
+                             .quantize(Decimal("0.01"))) if out["rate"] else None)
+    # к строкам истории — сумма, статус и направление записи, на которую они ссылаются
+    models = {"transfer": Transfer, "payment": PaymentRequest, "payout": Payout, "return": ReturnRequest}
+    cache: dict = {}
+    for e in out["history"]:
+        model = models.get(e["ref_type"])
+        if not model or not e["ref_id"]:
+            continue
+        key = (e["ref_type"], e["ref_id"])
+        if key not in cache:
+            cache[key] = db.get(model, e["ref_id"])
+        r = cache[key]
+        if r is None:
+            continue
+        if e["ref_type"] in ("transfer", "return"):
+            e["amount"] = transfers.totals_text(r.items)
+            e["amount_uz"] = transfers.totals_text(r.items, "uz")
+        else:
+            e["amount"] = fmt_money(r.amount, r.currency)
+            e["amount_uz"] = fmt_money(r.amount, r.currency, "uz")
+        e["ref_status"] = r.status
+        e["direction"] = getattr(r, "direction", None)
+    return out
 
 
 @api.patch("/clients/{client_id}")

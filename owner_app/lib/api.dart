@@ -22,7 +22,10 @@ class Api {
   static const defaultServer = 'http://188.227.106.113:8010';
   final _store = const FlutterSecureStorage();
   // Одно постоянное соединение (keep-alive): не открываем новое на каждый запрос — так заметно быстрее.
-  final http.Client _http = http.Client();
+  http.Client _http = http.Client();
+
+  /// Только для тестов: подменить HTTP-клиент.
+  set httpForTests(http.Client c) => _http = c;
   static const _timeout = Duration(seconds: 15);
   String server = defaultServer;
   String? token;

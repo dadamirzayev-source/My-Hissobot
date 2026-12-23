@@ -30,3 +30,20 @@ def test_next_run_is_18_tashkent():
     after = datetime(2026, 12, 23, 18, 0, tzinfo=TZ)
     assert daily.next_run(before) == datetime(2026, 12, 23, 18, 0, tzinfo=TZ)
     assert daily.next_run(after) == datetime(2026, 12, 24, 18, 0, tzinfo=TZ)
+
+
+def test_client_card_total_usd_and_history_amounts(api, db, setup):
+    from datetime import date
+    from hissobot.models import ExchangeRate
+    a = setup["a"]
+    db.add(ExchangeRate(on_date=date(2026, 12, 23), usd_uzs="12058.04", source="cbu"))
+    db.commit()
+    api.post(f"/api/clients/{a}/payments", json={"amount": "1400000", "currency": "UZS"})
+    t = api.post("/api/transfers", json={"client_id": a, "items": [{"product_id": setup["cup"], "qty": "3", "price": "2733"}]})
+    assert t.status_code == 200, t.text
+    d = api.get(f"/api/clients/{a}").json()
+    # 8199 − 1 400 000 / 12 058,04
+    assert d["total_usd"] == "8082.89"
+    assert d["rate"]["usd_uzs"] == "12058.04"
+    ev = [e for e in d["history"] if e["ref_type"] == "transfer"][0]
+    assert ev["amount"] == "$8 199,00" and ev["direction"] == "out" and ev["ref_status"] == "confirmed"

@@ -101,7 +101,7 @@ class _ClientCardState extends State<ClientCard> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: Text(payout ? tr('Отдал деньги клиенту', 'Mijozga pul berdim') : tr('Получил деньги', 'Pul oldim')),
+          title: Text(payout ? tr('Выдать деньги клиенту', 'Mijozga pul berish') : tr('Принять оплату', 'To‘lov qabul qilish')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             currencyPicker(cur, (v) => set(() {
                   cur = v;
@@ -150,6 +150,250 @@ class _ClientCardState extends State<ClientCard> {
     }
   }
 
+  // ---------- баланс ----------
+
+  Widget _balanceCard(Map c, Map bal, Object? totalUsd, Map? rate) {
+    final total = totalUsd == null ? null : Dec.parse(totalUsd.toString());
+    final linked = c['telegram_linked'] == true;
+    Widget totalLine;
+    if (total == null) {
+      totalLine = Text(tr('Курс ЦБ недоступен — итог в долларах посчитать нельзя', 'MB kursi yo‘q — dollardagi jami hisoblanmadi'),
+          style: const TextStyle(color: AppColors.muted));
+    } else if (total.isPositive) {
+      totalLine = _bigTotal(tr('Долг клиента', 'Mijoz qarzi'), money(total.toApi(), 'USD'), AppColors.green);
+    } else if (total.isNegative) {
+      totalLine = _bigTotal(tr('Ваш долг клиенту', 'Sizning qarzingiz'), money((Dec.zero - total).toApi(), 'USD'), AppColors.orange);
+    } else {
+      totalLine = _bigTotal(tr('Расчёт закрыт', 'Hisob teng'), r'$0,00', AppColors.text);
+    }
+    final rows = <Widget>[
+      for (final cur in ['USD', 'UZS'])
+        if (!Dec.parse(bal[cur]?.toString()).isZero) _curRow(cur, Dec.parse(bal[cur]?.toString())),
+    ];
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const IconTile(Icons.account_balance_wallet_outlined, size: 44),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr('Баланс клиента', 'Mijoz balansi'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              if (rate != null)
+                Text(tr('Итоговый баланс по курсу ЦБ: ${money(rate['usd_uzs'], 'USD').substring(1)}',
+                        'MB kursi bo‘yicha jami balans: ${money(rate['usd_uzs'], 'USD').substring(1)}'),
+                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        totalLine,
+        const Divider(height: 24),
+        if (rows.isEmpty)
+          Text(tr('Долгов нет', 'Qarz yo‘q'), style: const TextStyle(color: AppColors.muted))
+        else
+          ...rows,
+        const Divider(height: 24),
+        if ((c['phone'] ?? '').toString().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              const Icon(Icons.phone, color: AppColors.accentLight),
+              const SizedBox(width: 14),
+              Text(c['phone'], style: const TextStyle(fontSize: 16)),
+            ]),
+          ),
+        Row(children: [
+          Icon(linked ? Icons.check_circle : Icons.link_off, color: linked ? AppColors.green : AppColors.muted),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(linked
+                ? tr('Telegram: подключён${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}',
+                    'Telegram: ulangan${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}')
+                : tr('Telegram не подключён', 'Telegram ulanmagan'), style: const TextStyle(fontSize: 16)),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(child: _action(Icons.local_shipping_outlined, tr('Передать товар', 'Tovar berish'), filled: true, onTap: () async {
+            final done = await Navigator.push(context, MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'])));
+            if (done == true) _refresh();
+          })),
+          const SizedBox(width: 10),
+          Expanded(child: _action(Icons.account_balance_wallet_outlined, tr('Принять оплату', 'To‘lov qabul qilish'), onTap: _recordPayment)),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: _action(Icons.shopping_cart_outlined, tr('Принять товар от клиента', 'Mijozdan tovar qabul qilish'), onTap: () async {
+            final done = await Navigator.push(context,
+                MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'], purchase: true)));
+            if (done == true) _refresh();
+          })),
+          const SizedBox(width: 10),
+          Expanded(child: _action(Icons.volunteer_activism_outlined, tr('Выдать деньги клиенту', 'Mijozga pul berish'), onTap: () => _recordPayment(payout: true))),
+        ]),
+        if (!linked) ...[
+          const SizedBox(height: 10),
+          _action(Icons.send, tr('Пригласить в Telegram', 'Telegramga taklif qilish'), onTap: _invite),
+        ],
+      ]),
+    );
+  }
+
+  Widget _bigTotal(String label, String amount, Color color) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text('$label: $amount', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: color)),
+      );
+
+  Widget _curRow(String cur, Dec v) {
+    final owes = v.isPositive; // плюс — клиент должен вам
+    final amount = money((owes ? v : Dec.zero - v).toApi(), cur);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Container(
+          width: 60,
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: (cur == 'USD' ? AppColors.accent : AppColors.purple).withValues(alpha: 0.25),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(cur, style: TextStyle(fontWeight: FontWeight.w800, color: cur == 'USD' ? AppColors.accentLight : AppColors.purple)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: owes ? tr('Клиент должен вам: ', 'Mijoz sizga qarz: ') : tr('Ваш долг клиенту: ', 'Sizning qarzingiz: '),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            TextSpan(text: amount, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          ])),
+        ),
+      ]),
+    );
+  }
+
+  Widget _action(IconData icon, String label, {required VoidCallback onTap, bool filled = false}) {
+    final child = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, size: 24),
+        const SizedBox(width: 10),
+        Flexible(child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.15))),
+      ]),
+    );
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(18));
+    return filled
+        ? FilledButton(onPressed: onTap, style: FilledButton.styleFrom(shape: shape, padding: const EdgeInsets.symmetric(horizontal: 10)), child: child)
+        : OutlinedButton(onPressed: onTap, style: OutlinedButton.styleFrom(shape: shape, padding: const EdgeInsets.symmetric(horizontal: 10)), child: child);
+  }
+
+  // ---------- история ----------
+
+  static String? _opTitle(Map e) {
+    switch (e['ref_type']) {
+      case 'transfer':
+        return e['direction'] == 'in' ? tr('Приём товара от клиента', 'Mijozdan tovar qabul qilish') : tr('Передача товара', 'Tovar berish');
+      case 'payment':
+        return tr('Оплата от клиента', 'Mijozdan to‘lov');
+      case 'payout':
+        return tr('Выдача денег клиенту', 'Mijozga pul berish');
+      case 'return':
+        return tr('Возврат товара', 'Tovar qaytarish');
+    }
+    return null;
+  }
+
+  static IconData _opIcon(Map e) {
+    switch (e['ref_type']) {
+      case 'transfer':
+        return e['direction'] == 'in' ? Icons.shopping_cart_outlined : Icons.local_shipping_outlined;
+      case 'payment':
+        return Icons.account_balance_wallet_outlined;
+      case 'payout':
+        return Icons.volunteer_activism_outlined;
+      case 'return':
+        return Icons.assignment_return_outlined;
+    }
+    return e['actor'] == 'client' ? Icons.person_outline : Icons.storefront_outlined;
+  }
+
+  /// Отметка справа: что произошло в этой записи истории.
+  static (String, Color)? _badge(Map e) {
+    final kind = (e['kind'] ?? '').toString();
+    final byClient = e['actor'] == 'client';
+    if (kind.endsWith('_confirmed') || kind.endsWith('_approved') || kind.endsWith('_recorded')) {
+      return (byClient ? tr('Подтверждено клиентом', 'Mijoz tasdiqladi') : tr('Подтверждено владельцем', 'Siz tasdiqladingiz'), AppColors.green);
+    }
+    if (kind.endsWith('_rejected')) return (tr('Отклонено', 'Rad etilgan'), AppColors.red);
+    if (kind.endsWith('_cancelled')) return (tr('Отменено', 'Bekor qilingan'), AppColors.muted);
+    if (kind.endsWith('_corrected')) return (tr('Исправлено', 'Tuzatilgan'), AppColors.orange);
+    if (kind.endsWith('_edited')) return (tr('Изменено', 'O‘zgartirilgan'), AppColors.orange);
+    if (kind.endsWith('_created') || kind.endsWith('_requested')) {
+      return e['ref_status'] == 'pending'
+          ? (tr('Ждёт подтверждения', 'Tasdiq kutilmoqda'), AppColors.orange)
+          : (tr('Создано', 'Yaratilgan'), AppColors.accentLight);
+    }
+    return null;
+  }
+
+  Widget _historyRow(Map e) {
+    final title = _opTitle(e);
+    final badge = _badge(e);
+    final fixable = fixableKinds.contains(e['kind']);
+    final amount = tr(e['amount'] ?? '', e['amount_uz'] ?? e['amount'] ?? '');
+    final text = tr(e['text'], e['text_uz'] ?? e['text']);
+    const sub = TextStyle(color: AppColors.muted, fontSize: 14, height: 1.35);
+    return InkWell(
+      onTap: fixable ? () async {
+        if (await correctRecord(context, e['ref_type'], e['ref_id'])) _refresh();
+      } : null,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 12),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.divider))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          IconTile(_opIcon(e), color: e['actor'] == 'client' ? AppColors.purple : AppColors.accentLight, size: 42),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title ?? text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              if (title != null) ...[
+                Text(tr('Операция №${e['ref_id']}', 'Amal №${e['ref_id']}'), style: sub),
+                if (amount.isNotEmpty) Text(tr('Сумма: $amount', 'Summa: $amount'), style: sub),
+              ],
+              Text(tr('Дата: ${dateTime(e['created_at'])}', 'Sana: ${dateTime(e['created_at'])}'), style: sub),
+              if ((e['comment'] ?? '').toString().isNotEmpty) Text('💬 ${e['comment']}', style: sub),
+            ]),
+          ),
+          if (badge != null) ...[
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 128),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: badge.$2.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: badge.$2.withValues(alpha: 0.4)),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (badge.$2 == AppColors.green) ...[Icon(Icons.check, size: 16, color: badge.$2), const SizedBox(width: 4)],
+                  Flexible(
+                    child: Text(badge.$1,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: badge.$2, fontWeight: FontWeight.w700, fontSize: 12, height: 1.15)),
+                  ),
+                ]),
+              ),
+            ),
+          ],
+          if (fixable) const Icon(Icons.chevron_right, color: AppColors.muted),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GlowScaffold(
@@ -175,83 +419,15 @@ class _ClientCardState extends State<ClientCard> {
           final pend = d['pending'] as Map;
           final history = d['history'] as List;
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-            Section(tr('Баланс', 'Balans'), icon: Icons.account_balance_wallet_outlined, [
-              for (final cur in ['USD', 'UZS'])
-                ListTile(
-                  dense: true,
-                  title: Text(cur),
-                  trailing: Text(balanceText(bal[cur], cur), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                ),
-              if ((c['phone'] ?? '').toString().isNotEmpty) ListTile(dense: true, leading: const Icon(Icons.phone), title: Text(c['phone'])),
-              ListTile(
-                dense: true,
-                leading: Icon(c['telegram_linked'] ? Icons.check_circle : Icons.link_off,
-                    color: c['telegram_linked'] ? AppColors.green : AppColors.muted),
-                title: Text(c['telegram_linked']
-                    ? tr('Telegram подключён${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}', 'Telegram ulangan${c['telegram_username'] != null ? ' (@${c['telegram_username']})' : ''}')
-                    : tr('Telegram не подключён', 'Telegram ulanmagan')),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (c['telegram_linked'])
-                    FilledButton.icon(
-                      icon: const Icon(Icons.local_shipping_outlined),
-                      label: Text(tr('Передать товар', 'Tovar berish')),
-                      onPressed: () async {
-                        final done = await Navigator.push(
-                            context, MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'])));
-                        if (done == true) _refresh();
-                      },
-                    )
-                  else
-                    FilledButton.icon(icon: const Icon(Icons.send), label: Text(tr('Пригласить в Telegram', 'Telegramga taklif qilish')), onPressed: _invite),
-                  OutlinedButton.icon(icon: const Icon(Icons.payments_outlined), label: Text(tr('Получил деньги', 'Pul oldim')), onPressed: _recordPayment),
-                  if (c['telegram_linked']) ...[
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.shopping_cart_outlined),
-                      label: Text(tr('Купил у клиента', 'Mijozdan sotib oldim')),
-                      onPressed: () async {
-                        final done = await Navigator.push(context,
-                            MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'], purchase: true)));
-                        if (done == true) _refresh();
-                      },
-                    ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.outbox_outlined),
-                      label: Text(tr('Отдал деньги', 'Pul berdim')),
-                      onPressed: () => _recordPayment(payout: true),
-                    ),
-                  ],
-                ]),
-              ),
-            ]),
+            _balanceCard(c, bal, d['total_usd'], d['rate']),
             for (final p in (pend['payouts'] ?? []) as List) PayoutCard(p, onChanged: _refresh, showClient: false),
             for (final t in pend['transfers']) DealCard(t, onChanged: _refresh, showClient: false),
             for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),
             for (final r in pend['returns']) RequestCard({...r, 'type': 'return'}, onChanged: _refresh, showClient: false),
-            Section(tr('История', 'Tarix'), icon: Icons.history, iconColor: AppColors.green, [
+            Section(tr('История операций', 'Amallar tarixi'), icon: Icons.history, iconColor: AppColors.green, [
+              const Divider(height: 16, indent: 16, endIndent: 16),
               if (history.isEmpty) ListTile(dense: true, title: Text(tr('Пока пусто', 'Hozircha bo‘sh'))),
-              for (final e in history)
-                ListTile(
-                  dense: true,
-                  leading: IconTile(e['actor'] == 'client' ? Icons.person_outline : Icons.storefront_outlined,
-                      color: e['actor'] == 'client' ? AppColors.purple : AppColors.accentLight, size: 36),
-                  title: Text(tr(e['text'], e['text_uz'] ?? e['text'])),
-                  subtitle: Text([
-                    dateTime(e['created_at']),
-                    if ((e['comment'] ?? '').toString().isNotEmpty) '💬 ${e['comment']}',
-                  ].join('\n')),
-                  trailing: fixableKinds.contains(e['kind'])
-                      ? IconButton(
-                          tooltip: tr('Исправить', 'Tuzatish'),
-                          icon: const Icon(Icons.edit_outlined, color: AppColors.muted, size: 20),
-                          onPressed: () async {
-                            if (await correctRecord(context, e['ref_type'], e['ref_id'])) _refresh();
-                          },
-                        )
-                      : null,
-                ),
+              for (final e in history) _historyRow(e),
             ]),
           ]);
         },
