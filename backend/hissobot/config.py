@@ -27,6 +27,8 @@ class Settings:
     # Отключить подтверждение входа через бота (только для локальной разработки).
     login_without_bot: bool = field(default_factory=lambda: os.getenv("LOGIN_WITHOUT_BOT", "") == "1")
     shop_name: str = field(default_factory=lambda: os.getenv("SHOP_NAME", "Nano Energy"))
+    # Ежедневная сводка клиентам в боте: время по Ташкенту, пусто — выключено.
+    daily_report_time: str = field(default_factory=lambda: os.getenv("DAILY_REPORT_TIME", "18:00"))
     rates_enabled: bool = field(default_factory=lambda: os.getenv("RATES_ENABLED", "1") == "1")
 
 

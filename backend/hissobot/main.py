@@ -56,6 +56,10 @@ async def lifespan(app: FastAPI):
         except Exception:
             log.exception("Не удалось связаться с Telegram")
         tasks.append(asyncio.create_task(dp.start_polling(bot, handle_signals=False)))
+        if settings.daily_report_time:
+            from hissobot.bot.daily import daily_loop
+
+            tasks.append(asyncio.create_task(daily_loop(bot)))
     else:
         log.warning("BOT_TOKEN не задан — бот не запущен")
     yield
