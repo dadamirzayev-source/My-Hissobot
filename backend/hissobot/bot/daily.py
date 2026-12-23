@@ -14,13 +14,24 @@ from sqlalchemy.orm import Session
 from hissobot.bot import texts as tx
 from hissobot.config import settings
 from hissobot.models import Client, HistoryEvent
-from hissobot.services import reports
+from hissobot.money import fmt_money
+from hissobot.services import ledger, reports
 
 log = logging.getLogger("hissobot.daily")
 
-_TITLE = {"ru": "🗓 <b>Итоги дня · {d}</b>", "uz": "🗓 <b>Kun yakuni · {d}</b>"}
-_TODAY = {"ru": "📋 <b>Сегодня:</b>", "uz": "📋 <b>Bugun:</b>"}
-_NOTHING = {"ru": "  записей не было", "uz": "  yozuvlar bo‘lmadi"}
+_T = {
+    "title": {"ru": "Итоги дня", "uz": "Kun yakuni"},
+    "client": {"ru": "Клиент", "uz": "Mijoz"},
+    "money": {"ru": "ФИНАНСОВОЕ ПОЛОЖЕНИЕ", "uz": "MOLIYAVIY HOLAT"},
+    "you_owe": {"ru": "Ваш долг", "uz": "Sizning qarzingiz"},
+    "we_owe": {"ru": "Наш долг", "uz": "Bizning qarzimiz"},
+    "even": {"ru": "Расчёт закрыт", "uz": "Hisob teng"},
+    "today": {"ru": "СЕГОДНЯ", "uz": "BUGUNGI FAOLIYAT"},
+    "nothing": {"ru": "Записей не было", "uz": "Yozuvlar bo‘lmadi"},
+    "waiting": {"ru": "Ожидают подтверждения", "uz": "Kutilayotgan tasdiqlar"},
+    "pcs": {"ru": "", "uz": " ta"},
+    "footer": {"ru": "Надёжный учёт", "uz": "Ishonchli hisob-kitob"},
+}
 
 
 def day_bounds(day) -> tuple[datetime, datetime]:
@@ -36,20 +47,36 @@ def summary_text(db: Session, c: Client, day) -> str | None:
         HistoryEvent.client_id == c.id, HistoryEvent.ref_type.is_not(None),  # только сделки и деньги
         HistoryEvent.created_at >= start, HistoryEvent.created_at < end,
     ).order_by(HistoryEvent.id)).all())
-    rep = reports.client_report(db, c.id, 0)
-    if not events and not any(v != 0 for v in rep["balance"].values()):
+    bal = ledger.balance(db, c.id)
+    if not events and not any(v != 0 for v in bal.values()):
         return None
-    lines = [f"🔋 <b>{tx.e(settings.shop_name)}</b>", f"👤 <b>{tx.e(c.name)}</b>", _TITLE[lang].format(d=day.strftime("%d.%m.%Y")), tx.SEP, _TODAY[lang]]
+    T = {k: v[lang] for k, v in _T.items()}
+    shop = tx.e(settings.shop_name)
+    lines = [f"<b>{shop.upper()}</b>",
+             f"📅 {day.strftime('%d.%m.%Y')} | {T['title']}",
+             f"👤 {T['client']}: <b>{tx.e(c.name)}</b>",
+             "", f"💰 <b>{T['money']}</b>"]
+    # плюс — клиент должен нам, минус — мы должны клиенту
+    for cur, v in sorted(bal.items()):
+        if v > 0:
+            lines.append(f"🔴 {T['you_owe']}: <b>{fmt_money(v, cur, lang)}</b>")
+        elif v < 0:
+            lines.append(f"🟢 {T['we_owe']}: <b>{fmt_money(-v, cur, lang)}</b>")
+    if not any(v != 0 for v in bal.values()):
+        lines.append(f"⚪ {T['even']}")
+    lines += ["", f"📋 <b>{T['today']}</b>"]
     if not events:
-        lines.append(_NOTHING[lang])
+        lines.append(f"• {T['nothing']}")
     for ev in events:
         text = ev.text_uz if lang == "uz" and ev.text_uz else ev.text
         lines.append(f"• {ev.created_at.astimezone(tx.TZ).strftime('%H:%M')} {tx.e(text)}")
         if ev.comment:
-            lines.append(f"  💬 <i>{tx.e(ev.comment)}</i>")
-    # баланс и «ждут подтверждения» — как в кнопке «Баланс», без строк с магазином, именем и чертой
-    body = tx.report_text(c.name, rep, lang).split("\n", 3)[3]
-    return "\n".join(lines) + "\n" + tx.SEP + "\n" + body
+            lines.append(f"   💬 <i>{tx.e(ev.comment)}</i>")
+    p = reports.pending(db, c.id)
+    waiting = sum(len(x) for x in p.values())
+    lines.append(f"⏳ {T['waiting']}: {waiting}{T['pcs']}")
+    lines += ["", f"<i>{shop} · {T['footer']}</i>"]
+    return "\n".join(lines)
 
 
 def collect(db: Session, day) -> list[tuple[int, str]]:

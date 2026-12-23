@@ -19,10 +19,10 @@ def test_daily_summary_only_for_active_clients(db, setup):
     assert [m[0] for m in msgs] == [CLIENT_TG]
     text = msgs[0][1]
     assert "Kun yakuni" in text and "Nano Energy" in text and "250" in text and "naqd" in text
-    assert "Balans" in text and "egasi" not in text
+    assert "MOLIYAVIY HOLAT" in text and "Sizning qarzingiz" in text and "egasi" not in text
     # на следующий день записей нет, но остаток не 0 — напоминание всё равно приходит
     msgs = daily.collect(db, today + timedelta(days=1))
-    assert len(msgs) == 1 and "yozuvlar bo‘lmadi" in msgs[0][1]
+    assert len(msgs) == 1 and "Yozuvlar bo‘lmadi" in msgs[0][1]
 
 
 def test_next_run_is_18_tashkent():
