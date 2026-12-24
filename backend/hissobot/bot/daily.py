@@ -1,11 +1,12 @@
 """Ежедневная сводка клиентам в боте (по умолчанию в 18:00 по Ташкенту).
 
-Кому: клиентам с подключённым Telegram (не в архиве), у которых за день были записи
-или есть ненулевой остаток. Тем, у кого остаток 0 и за день ничего не было, не пишем.
+Кому: клиентам с подключённым Telegram (не в архиве), которые в итоге должны нам
+(доллары + сумы по курсу ЦБ больше нуля). Кому должны мы или кто в расчёте — не пишем.
 """
 
 import asyncio
 import logging
+from decimal import Decimal
 from datetime import datetime, time, timedelta
 
 from sqlalchemy import select
@@ -15,7 +16,7 @@ from hissobot.bot import texts as tx
 from hissobot.config import settings
 from hissobot.models import Client, HistoryEvent
 from hissobot.money import fmt_money
-from hissobot.services import ledger, reports
+from hissobot.services import ledger, rates, reports
 
 log = logging.getLogger("hissobot.daily")
 
@@ -39,6 +40,16 @@ def day_bounds(day) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+def owes_us(db: Session, bal: dict) -> bool:
+    """Сводку шлём только тем, кто в итоге должен нам: доллары + сумы по курсу ЦБ больше нуля.
+    Кому должны мы или кто в расчёте — не пишем. Нет курса — только если нет долга с нашей стороны."""
+    usd, uzs = Decimal(bal.get("USD", 0)), Decimal(bal.get("UZS", 0))
+    rate = rates.latest(db)
+    if rate is not None and rate.usd_uzs:
+        return usd + uzs / Decimal(rate.usd_uzs) > 0
+    return usd >= 0 and uzs >= 0 and (usd > 0 or uzs > 0)
+
+
 def summary_text(db: Session, c: Client, day) -> str | None:
     """Текст сводки для клиента за день или None, если писать нечего."""
     lang = c.lang if c.lang in ("ru", "uz") else "ru"
@@ -48,7 +59,7 @@ def summary_text(db: Session, c: Client, day) -> str | None:
         HistoryEvent.created_at >= start, HistoryEvent.created_at < end,
     ).order_by(HistoryEvent.id)).all())
     bal = ledger.balance(db, c.id)
-    if not events and not any(v != 0 for v in bal.values()):
+    if not owes_us(db, bal):
         return None
     T = {k: v[lang] for k, v in _T.items()}
     shop = tx.e(settings.shop_name)

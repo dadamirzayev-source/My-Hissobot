@@ -47,3 +47,18 @@ def test_client_card_total_usd_and_history_amounts(api, db, setup):
     assert d["rate"]["usd_uzs"] == "12058.04"
     ev = [e for e in d["history"] if e["ref_type"] == "transfer"][0]
     assert ev["amount"] == "$8 199,00" and ev["direction"] == "out" and ev["ref_status"] == "confirmed"
+
+
+def test_daily_only_for_clients_who_owe_in_total(db, setup):
+    from datetime import date
+    from hissobot.models import ExchangeRate
+    from hissobot.services import payments
+    a, b = setup["a"], setup["b"]
+    db.add(ExchangeRate(on_date=date(2026, 12, 23), usd_uzs="12000", source="cbu"))
+    db.commit()
+    payouts.create(db, a, "100", "USD")
+    payments.owner_record(db, a, "600000", "UZS")   # Азиз: $100 − $50 = должен $50
+    payouts.create(db, b, "100", "USD")
+    payments.owner_record(db, b, "2400000", "UZS")  # Бобур: $100 − $200 = мы должны ему $100
+    today = datetime.now(TZ).date()
+    assert [m[0] for m in daily.collect(db, today)] == [CLIENT_TG]
