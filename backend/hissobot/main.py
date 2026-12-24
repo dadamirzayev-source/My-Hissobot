@@ -97,6 +97,12 @@ def create_app(with_lifespan: bool = True) -> FastAPI:
     app.include_router(public)
     app.include_router(api)
     os.makedirs(settings.media_dir, exist_ok=True)
+
+    @app.get("/media/receipts/{rest:path}", include_in_schema=False)
+    def no_public_receipts(rest: str):
+        # чеки лежат в media/receipts, но наружу без входа их не отдаём
+        return JSONResponse({"detail": "Не найдено"}, status_code=404)
+
     app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
     return app
 

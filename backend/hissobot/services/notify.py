@@ -24,6 +24,7 @@ class Notifier:
     async def payout_owner_decided(self, payout_id: int) -> None: ...
     async def corrected(self, ref: str) -> None: ...  # владелец исправил подтверждённое, ref = 'payout:1'
     async def comment_added(self, ref: str) -> None: ...  # ref = 'payment:5'
+    async def receipt_added(self, ref: str) -> None: ...  # владелец приложил фото чека, ref = 'payment:5'
 
 
 class RecordingNotifier(Notifier):

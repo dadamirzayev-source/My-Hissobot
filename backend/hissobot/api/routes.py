@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from fastapi.responses import FileResponse
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -21,6 +22,7 @@ from hissobot.services import (
     payouts,
     prices,
     rates,
+    receipts,
     reports,
     returns,
     stock,
@@ -167,6 +169,25 @@ def edit_product(product_id: int, body: sc.ProductIn, db: Session = Depends(get_
     return js.product(catalog.save_product(db, body.model_dump(exclude_unset=True), product_id))
 
 
+@api.post("/{ref_type}s/{rid}/receipt")
+async def upload_receipt(ref_type: str, rid: int, request: Request, bg: BackgroundTasks,
+                         file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Фото чека к оплате (ref_type=payment) или выдаче денег (payout). Сжимается на сервере."""
+    if ref_type not in receipts.MODELS:
+        raise DomainError("Не найдено", 404)
+    content = await file.read()
+    r = receipts.save(db, ref_type, rid, content)
+    bg.add_task(notifier(request).receipt_added, f"{ref_type}:{rid}")
+    return js.payment(r) if ref_type == "payment" else js.payout(r)
+
+
+@api.get("/{ref_type}s/{rid}/receipt")
+def get_receipt(ref_type: str, rid: int, db: Session = Depends(get_db)):
+    if ref_type not in receipts.MODELS:
+        raise DomainError("Не найдено", 404)
+    return FileResponse(receipts.path(db, ref_type, rid), media_type="image/jpeg")
+
+
 @api.post("/products/{product_id}/photo")
 async def upload_photo(product_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
     content = await file.read()
@@ -241,6 +262,7 @@ def client_card(client_id: int, db: Session = Depends(get_db)):
             e["amount"] = fmt_money(r.amount, r.currency)
             e["amount_uz"] = fmt_money(r.amount, r.currency, "uz")
         e["ref_status"] = r.status
+        e["has_receipt"] = bool(getattr(r, "receipt", None))
         e["direction"] = getattr(r, "direction", None)
     return out
 

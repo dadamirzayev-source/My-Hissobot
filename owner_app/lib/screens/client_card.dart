@@ -10,6 +10,7 @@ import '../widgets.dart';
 import 'clients.dart';
 import 'correct.dart';
 import 'deals.dart';
+import 'receipt.dart';
 import 'requests.dart';
 import 'transfer.dart';
 import '../l10n.dart';
@@ -110,6 +111,7 @@ class _ClientCardState extends State<ClientCard> {
     final comment = TextEditingController();
     var cur = 'USD';
     var manual = false; // валюту выбрали сами — по сумме больше не переключаем
+    XFile? receipt; // фото чека (необязательно)
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -146,6 +148,8 @@ class _ClientCardState extends State<ClientCard> {
                 controller: comment,
                 decoration: InputDecoration(labelText: tr('Комментарий', 'Izoh')),
               ),
+              const SizedBox(height: 12),
+              receiptPicker(receipt, (f) => set(() => receipt = f)),
             ],
           ),
           actions: [
@@ -165,6 +169,9 @@ class _ClientCardState extends State<ClientCard> {
         'comment': comment.text,
       }),
     );
+    if (r != null && receipt != null && mounted) {
+      await guard(context, () => Api.i.upload('/api/${payout ? 'payouts' : 'payments'}/${r['id']}/receipt', receipt!.path, 'image/jpeg'));
+    }
     if (r != null && mounted) {
       showOk(
         context,
@@ -574,6 +581,17 @@ class _ClientCardState extends State<ClientCard> {
                           style: const TextStyle(color: AppColors.muted, fontSize: 13),
                         ),
                       ),
+                      if (e['has_receipt'] == true) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => showReceipt(context, e['ref_type'], e['ref_id']),
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(Icons.receipt_long, size: 18, color: AppColors.accentLight),
+                          ),
+                        ),
+                      ],
                       if (st != null) ...[
                         const SizedBox(width: 8),
                         if (st.$2 != null) Icon(st.$2, size: st.$2 == Icons.circle ? 8 : 14, color: st.$3),

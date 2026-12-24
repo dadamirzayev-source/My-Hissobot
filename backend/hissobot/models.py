@@ -255,6 +255,7 @@ class PaymentRequest(Base):
     created_by: Mapped[str] = mapped_column(String(10), default="client")  # client | owner
     client_comment: Mapped[str | None] = mapped_column(Text)
     owner_comment: Mapped[str | None] = mapped_column(Text)
+    receipt: Mapped[str | None] = mapped_column(String(100))  # файл фото чека в media/receipts
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -298,6 +299,7 @@ class Payout(Base):
     created_by: Mapped[str] = mapped_column(String(6), default="owner", server_default="owner")
     owner_comment: Mapped[str | None] = mapped_column(Text)
     client_comment: Mapped[str | None] = mapped_column(Text)
+    receipt: Mapped[str | None] = mapped_column(String(100))  # файл фото чека в media/receipts
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

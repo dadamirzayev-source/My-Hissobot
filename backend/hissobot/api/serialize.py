@@ -87,14 +87,14 @@ def transfer(t: Transfer, client_name: str | None = None) -> dict:
 def payment(p: PaymentRequest, client_name: str | None = None) -> dict:
     return {"type": "payment", "id": p.id, "client_id": p.client_id, "client": client_name,
             "amount": m(p.amount), "currency": p.currency, "status": p.status, "created_by": p.created_by,
-            "client_comment": p.client_comment, "owner_comment": p.owner_comment,
+            "client_comment": p.client_comment, "owner_comment": p.owner_comment, "has_receipt": bool(p.receipt),
             "created_at": dt(p.created_at), "decided_at": dt(p.decided_at)}
 
 
 def payout(p: Payout, client_name: str | None = None) -> dict:
     return {"type": "payout", "id": p.id, "client_id": p.client_id, "client": client_name,
             "amount": m(p.amount), "currency": p.currency, "status": p.status, "created_by": p.created_by,
-            "client_comment": p.client_comment, "owner_comment": p.owner_comment,
+            "client_comment": p.client_comment, "owner_comment": p.owner_comment, "has_receipt": bool(p.receipt),
             "created_at": dt(p.created_at), "decided_at": dt(p.decided_at)}
 
 

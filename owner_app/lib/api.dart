@@ -64,6 +64,9 @@ class Api {
 
   String url(String path) => path.startsWith('http') ? path : '$server$path';
 
+  /// Заголовок входа — для картинок, которые грузятся напрямую (фото чека).
+  Map<String, String> get authHeaders => {if (token != null) 'Authorization': 'Bearer $token'};
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',

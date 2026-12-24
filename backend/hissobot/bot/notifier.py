@@ -5,7 +5,7 @@ import logging
 from decimal import Decimal
 
 from aiogram import Bot
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from hissobot.bot import texts as tx
 from hissobot.bot.i18n import t as tr
@@ -281,6 +281,31 @@ class TelegramNotifier(Notifier):
 
         chat, text = await in_db(build)
         await self._send(chat, text)
+
+    async def receipt_added(self, ref: str) -> None:
+        """Владелец приложил фото чека — отправляем его клиенту."""
+        ref_type, rid = ref.split(":")
+
+        def build(db):
+            from hissobot.services import receipts
+            r = receipts._get(db, ref_type, int(rid))
+            c = db.get(Client, r.client_id)
+            lang = _lang(c)
+            what = {"payment": {"ru": "Оплата", "uz": "To‘lov"}, "payout": {"ru": "Выдача денег", "uz": "Pul berish"}}[ref_type][lang]
+            caption = f"🧾 {'Чек' if lang == 'ru' else 'Chek'}: {what} №{r.id} · <b>{fmt_money(r.amount, r.currency, lang)}</b>"
+            return c.telegram_id, receipts.path(db, ref_type, int(rid)), caption
+
+        try:
+            chat, path, caption = await in_db(build)
+        except Exception:
+            log.exception("Чек не найден: %s", ref)
+            return
+        if not chat:
+            return
+        try:
+            await self.bot.send_photo(chat, FSInputFile(path), caption=caption)
+        except Exception:
+            log.exception("Не удалось отправить чек клиенту")
 
     async def transfer_edited(self, transfer_id: int) -> None:
         def build(db):
