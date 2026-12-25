@@ -27,6 +27,8 @@ _T = {
     "you_owe": {"ru": "Ваш долг", "uz": "Sizning qarzingiz"},
     "we_owe": {"ru": "Наш долг", "uz": "Bizning qarzimiz"},
     "even": {"ru": "Расчёт закрыт", "uz": "Hisob teng"},
+    "total_you": {"ru": "Итого ваш долг (по курсу ЦБ)", "uz": "Jami qarzingiz (MB kursi bo‘yicha)"},
+    "total_we": {"ru": "Итого наш долг (по курсу ЦБ)", "uz": "Jami qarzimiz (MB kursi bo‘yicha)"},
     "today": {"ru": "СЕГОДНЯ", "uz": "BUGUNGI FAOLIYAT"},
     "nothing": {"ru": "Записей не было", "uz": "Yozuvlar bo‘lmadi"},
     "waiting": {"ru": "Ожидают подтверждения", "uz": "Kutilayotgan tasdiqlar"},
@@ -40,13 +42,22 @@ def day_bounds(day) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+def total_usd(db: Session, bal: dict) -> Decimal | None:
+    """Итог в долларах по курсу ЦБ: плюс — клиент должен нам. None — курса нет."""
+    rate = rates.latest(db)
+    if rate is None or not rate.usd_uzs:
+        return None
+    usd, uzs = Decimal(bal.get("USD", 0)), Decimal(bal.get("UZS", 0))
+    return (usd + uzs / Decimal(rate.usd_uzs)).quantize(Decimal("0.01"))
+
+
 def owes_us(db: Session, bal: dict) -> bool:
     """Сводку шлём только тем, кто в итоге должен нам: доллары + сумы по курсу ЦБ больше нуля.
     Кому должны мы или кто в расчёте — не пишем. Нет курса — только если нет долга с нашей стороны."""
+    total = total_usd(db, bal)
+    if total is not None:
+        return total > 0
     usd, uzs = Decimal(bal.get("USD", 0)), Decimal(bal.get("UZS", 0))
-    rate = rates.latest(db)
-    if rate is not None and rate.usd_uzs:
-        return usd + uzs / Decimal(rate.usd_uzs) > 0
     return usd >= 0 and uzs >= 0 and (usd > 0 or uzs > 0)
 
 
@@ -75,6 +86,10 @@ def summary_text(db: Session, c: Client, day) -> str | None:
             lines.append(f"🟢 {T['we_owe']}: <b>{fmt_money(-v, cur, lang)}</b>")
     if not any(v != 0 for v in bal.values()):
         lines.append(f"⚪ {T['even']}")
+    total = total_usd(db, bal)
+    if total is not None and total != 0 and Decimal(bal.get("UZS", 0)) != 0:  # только доллары — итог тот же, не повторяем
+        label = T["total_you"] if total > 0 else T["total_we"]
+        lines.append(f"📊 {label}: <b>{fmt_money(abs(total), 'USD', lang)}</b>")
     lines += ["", f"📋 <b>{T['today']}</b>"]
     if not events:
         lines.append(f"• {T['nothing']}")

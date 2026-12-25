@@ -62,3 +62,5 @@ def test_daily_only_for_clients_who_owe_in_total(db, setup):
     payments.owner_record(db, b, "2400000", "UZS")  # Бобур: $100 − $200 = мы должны ему $100
     today = datetime.now(TZ).date()
     assert [m[0] for m in daily.collect(db, today)] == [CLIENT_TG]
+    text = daily.collect(db, today)[0][1]
+    assert "Итого ваш долг (по курсу ЦБ): <b>$50,00</b>" in text
