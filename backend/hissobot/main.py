@@ -60,6 +60,10 @@ async def lifespan(app: FastAPI):
             from hissobot.bot.daily import daily_loop
 
             tasks.append(asyncio.create_task(daily_loop(bot)))
+        if settings.backup_time:
+            from hissobot.bot.backup_job import backup_loop
+
+            tasks.append(asyncio.create_task(backup_loop(bot)))
     else:
         log.warning("BOT_TOKEN не задан — бот не запущен")
     yield

@@ -170,6 +170,13 @@ def edit_product(product_id: int, body: sc.ProductIn, db: Session = Depends(get_
     return js.product(catalog.save_product(db, body.model_dump(exclude_unset=True), product_id))
 
 
+@api.post("/backup/send")
+def backup_send(request: Request, bg: BackgroundTasks):
+    """«Копия сейчас»: бот присылает владельцу Excel и файл для восстановления."""
+    bg.add_task(notifier(request).backup_now, None)
+    return {"ok": True}
+
+
 @api.post("/{ref_type}s/{rid}/receipt")
 async def upload_receipt(ref_type: str, rid: int, request: Request, bg: BackgroundTasks,
                          file: UploadFile = File(...), db: Session = Depends(get_db)):

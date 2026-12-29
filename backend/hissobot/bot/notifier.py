@@ -282,6 +282,10 @@ class TelegramNotifier(Notifier):
         chat, text = await in_db(build)
         await self._send(chat, text)
 
+    async def backup_now(self, _: object = None) -> None:
+        from hissobot.bot.backup_job import send_backup
+        await send_backup(self.bot)
+
     async def receipt_added(self, ref: str) -> None:
         """Владелец приложил фото чека — отправляем его клиенту."""
         ref_type, rid = ref.split(":")

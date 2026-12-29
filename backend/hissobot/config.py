@@ -29,6 +29,8 @@ class Settings:
     shop_name: str = field(default_factory=lambda: os.getenv("SHOP_NAME", "Nano Energy"))
     # Ежедневная сводка клиентам в боте: время по Ташкенту, пусто — выключено.
     daily_report_time: str = field(default_factory=lambda: os.getenv("DAILY_REPORT_TIME", "18:00"))
+    # Ежедневная копия данных владельцу в Telegram (время по Ташкенту), пусто — выключено.
+    backup_time: str = field(default_factory=lambda: os.getenv("BACKUP_TIME", "23:00"))
     rates_enabled: bool = field(default_factory=lambda: os.getenv("RATES_ENABLED", "1") == "1")
 
 

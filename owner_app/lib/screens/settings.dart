@@ -6,6 +6,7 @@ import 'package:ota_update/ota_update.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../update.dart';
+import '../widgets.dart';
 import '../l10n.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -170,6 +171,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: Text(tr('Проверить обновления', 'Yangilanishlarni tekshirish')),
                 ),
               ),
+          ]),
+        ),
+        GlassCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const IconTile(Icons.backup_outlined),
+              const SizedBox(width: 14),
+              Expanded(child: Text(tr('Копия данных', 'Ma’lumotlar nusxasi'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+            ]),
+            const SizedBox(height: 10),
+            Text(
+              tr('Каждый день в 23:00 бот присылает вам в Telegram Excel со всеми данными и файл для восстановления. По воскресеньям — ещё фото товаров и чеков.',
+                  'Har kuni 23:00 da bot Telegramga barcha ma’lumotlar bilan Excel va tiklash faylini yuboradi. Yakshanba kunlari — tovar va chek rasmlari ham.'),
+              style: const TextStyle(color: AppColors.muted),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  if (await guard(context, () => Api.i.post('/api/backup/send')) != null && context.mounted) {
+                    showOk(context, tr('Готово. Копия придёт в Telegram через минуту', 'Tayyor. Nusxa bir daqiqada Telegramga keladi'));
+                  }
+                },
+                icon: const Icon(Icons.send_rounded),
+                label: Text(tr('Копия сейчас', 'Hozir nusxa olish')),
+              ),
+            ),
           ]),
         ),
         GlassCard(
