@@ -11,7 +11,7 @@ from hissobot.api import schemas as sc
 from hissobot.api import serialize as js
 from hissobot.db import get_db
 from hissobot.errors import DomainError
-from hissobot.models import Client, Owner, PaymentRequest, Payout, ReturnRequest, Transfer
+from hissobot.models import Client, HistoryEvent, Owner, PaymentRequest, Payout, ReturnRequest, Transfer
 from hissobot.services import (
     auth,
     catalog,
@@ -21,6 +21,7 @@ from hissobot.services import (
     payments,
     payouts,
     prices,
+    one_time,
     rates,
     receipts,
     reports,
@@ -28,7 +29,7 @@ from hissobot.services import (
     stock,
     transfers,
 )
-from hissobot.money import fmt_money
+from hissobot.money import fmt_money, fmt_qty
 from hissobot.services.notify import Notifier
 
 
@@ -222,8 +223,35 @@ def movements(product_id: int | None = None, db: Session = Depends(get_db)):
 @api.get("/clients")
 def client_list(archived: bool = False, db: Session = Depends(get_db)):
     balances = ledger.all_balances(db)
-    zero = {"USD": 0, "UZS": 0}
-    return [js.client(c, balances.get(c.id, zero)) for c in clients.list_clients(db, archived)]
+    zero = {"USD": Decimal(0), "UZS": Decimal(0)}
+    rate = rates.latest(db)
+    usd_uzs = Decimal(rate.usd_uzs) if rate and rate.usd_uzs else None
+    # последняя операция (сделка или деньги) по каждому клиенту
+    last_op = dict(db.execute(select(HistoryEvent.client_id, func.max(HistoryEvent.created_at))
+                              .where(HistoryEvent.ref_type.is_not(None)).group_by(HistoryEvent.client_id)).all())
+    out = []
+    for c in clients.list_clients(db, archived):
+        bal = balances.get(c.id, zero)
+        d = js.client(c, bal)
+        d["last_op_at"] = js.dt(last_op.get(c.id))
+        d["total_usd"] = (js.m((Decimal(bal.get("USD", 0)) + Decimal(bal.get("UZS", 0)) / usd_uzs).quantize(Decimal("0.01")))
+                          if usd_uzs else None)
+        if c.kind == "one_time":
+            # что взял: товары последней выдачи
+            t = db.scalars(select(Transfer).where(Transfer.client_id == c.id, Transfer.direction == "out",
+                                                  Transfer.status == "confirmed").order_by(Transfer.id.desc())).first()
+            if t is not None:
+                d["what"] = ", ".join(f"{i.product_name}{'' if i.qty == 1 else f' ×{fmt_qty(i.qty)}'}" for i in t.items)
+                d["what_at"] = js.dt(t.created_at)
+        out.append(d)
+    return out
+
+
+@api.post("/clients/one-time")
+def create_one_time(body: sc.OneTimeDebtIn, db: Session = Depends(get_db)):
+    c = one_time.create_debt(db, body.name, body.phone, body.item, body.qty, body.price, body.currency,
+                             body.paid, body.comment)
+    return js.client(c, ledger.balance(db, c.id))
 
 
 @api.post("/clients")

@@ -64,7 +64,7 @@ def movement(mv: StockMovement) -> dict:
 def client(c: Client, balance: dict | None = None) -> dict:
     out = {"id": c.id, "name": c.name, "phone": c.phone, "note": c.note,
            "telegram_linked": c.telegram_id is not None, "telegram_username": c.telegram_username,
-           "lang": c.lang,
+           "lang": c.lang, "kind": c.kind or "regular",
            "archived": c.archived, "created_at": dt(c.created_at)}
     if balance is not None:
         out["balance"] = money_map(balance)

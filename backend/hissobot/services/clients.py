@@ -21,12 +21,14 @@ def _name(name: str | None) -> str:
     return name
 
 
-def create_client(db: Session, name: str, phone: str | None = None, note: str | None = None) -> Client:
-    c = Client(name=_name(name), phone=(phone or "").strip() or None, note=clean_comment(note), created_at=now())
+def create_client(db: Session, name: str, phone: str | None = None, note: str | None = None,
+                  kind: str = "regular", commit: bool = True) -> Client:
+    c = Client(name=_name(name), phone=(phone or "").strip() or None, note=clean_comment(note), kind=kind, created_at=now())
     db.add(c)
     db.flush()
     add_history(db, c.id, "client_created", "owner", "Клиент добавлен", text_uz="Mijoz qo‘shildi")
-    db.commit()
+    if commit:
+        db.commit()
     return c
 
 
@@ -40,6 +42,14 @@ def update_client(db: Session, client_id: int, **fields) -> Client:
         c.note = clean_comment(fields["note"])
     if "archived" in fields and fields["archived"] is not None:
         c.archived = bool(fields["archived"])
+    if fields.get("kind") is not None:
+        if fields["kind"] not in ("regular", "one_time"):
+            raise DomainError("Неизвестный тип клиента")
+        if c.kind != fields["kind"]:
+            c.kind = fields["kind"]
+            text, text_uz = (("Клиент стал постоянным", "Doimiy mijoz bo‘ldi") if c.kind == "regular"
+                             else ("Клиент переведён в разовые", "Bir martalik mijozlarga o‘tkazildi"))
+            add_history(db, c.id, "client_kind", "owner", text, text_uz=text_uz)
     db.commit()
     return c
 

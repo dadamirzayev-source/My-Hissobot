@@ -36,6 +36,19 @@ class ClientIn(BaseModel):
     phone: str | None = None
     note: str | None = None
     archived: bool | None = None
+    kind: str | None = None  # regular | one_time
+
+
+class OneTimeDebtIn(BaseModel):
+    """Разовый долг: новый клиент + выдача одного товара + сколько заплатил сразу."""
+    name: str
+    phone: str | None = None
+    item: str
+    qty: Decimal = Decimal("1")
+    price: Decimal
+    currency: str = "USD"
+    paid: Decimal = Decimal("0")
+    comment: str | None = None
 
 
 class TransferItemIn(BaseModel):

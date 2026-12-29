@@ -82,6 +82,8 @@ class Client(Base):
     lang: Mapped[str | None] = mapped_column(String(2))  # язык бота клиента: ru | uz
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    # regular — постоянный клиент; one_time — разовый (взял товар один раз и остался должен)
+    kind: Mapped[str] = mapped_column(String(10), default="regular", server_default="regular")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
