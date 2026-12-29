@@ -195,6 +195,11 @@ class _ClientCardState extends State<ClientCard> {
       );
       if (c == null || !mounted) return;
       if (await guard(context, () => Api.i.post('/api/clients/${widget.id}/unlink')) != null) _refresh();
+    } else if (v == 'regular' || v == 'one_time') {
+      if (await guard(context, () => Api.i.patch('/api/clients/${widget.id}', {'kind': v})) != null && mounted) {
+        showOk(context, v == 'regular' ? tr('Теперь это постоянный клиент', 'Endi bu doimiy mijoz') : tr('Клиент переведён в разовые', 'Mijoz bir martaliklarga o‘tkazildi'));
+        _refresh();
+      }
     } else if (v == 'archive' && _client != null) {
       if (await guard(context, () => Api.i.patch('/api/clients/${widget.id}', {'archived': !(_client!['archived'] as bool)})) != null) {
         _refresh();
@@ -340,6 +345,66 @@ class _ClientCardState extends State<ClientCard> {
         ],
       ),
     );
+  }
+
+/// Карточка разового клиента: долг, за что, «Принять оплату» и «Сделать постоянным».
+  Widget _oneTimeCard(Map c, Map bal) {
+    final parts = <String>[];
+    var weOwe = false;
+    for (final k in ['USD', 'UZS']) {
+      final v = Dec.parse(bal[k]?.toString());
+      if (v.isZero) continue;
+      if (v.isNegative) weOwe = true;
+      parts.add(money((v.isNegative ? Dec.zero - v : v).toApi(), k));
+    }
+    final phone = (c['phone'] ?? '').toString();
+    final note = (c['note'] ?? '').toString();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      GlassCard(
+        padding: const EdgeInsets.all(18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text([tr('Разовый клиент', 'Bir martalik mijoz'), if (phone.isNotEmpty) '📞 $phone'].join(' · '),
+              style: const TextStyle(color: AppColors.muted, fontSize: 14)),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              parts.isEmpty
+                  ? tr('Всё оплачено', 'Hammasi to‘langan')
+                  : '${weOwe ? tr('Вы должны', 'Siz qarzsiz') : tr('Долг', 'Qarz')}: ${parts.join(' + ')}',
+              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: parts.isEmpty ? AppColors.text : (weOwe ? AppColors.orange : AppColors.green)),
+            ),
+          ),
+          if ((c['what'] ?? '').toString().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(tr('За что: ${c['what']}', 'Nima uchun: ${c['what']}'), style: const TextStyle(fontSize: 15)),
+          ],
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('💬 $note', style: const TextStyle(color: AppColors.muted)),
+          ],
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _action(Icons.account_balance_wallet_outlined, tr('Принять оплату', 'To‘lov qabul qilish'), filled: true, onTap: _recordPayment),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: _action(Icons.local_shipping_outlined, tr('Ещё товар', 'Yana tovar'), onTap: () async {
+                final done = await Navigator.push(context, MaterialPageRoute(builder: (_) => TransferScreen(clientId: c['id'], clientName: c['name'])));
+                if (done == true) _refresh();
+              }),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: _action(Icons.star_outline, tr('Сделать постоянным', 'Doimiy qilish'), onTap: () => _menu('regular'))),
+          ]),
+          const SizedBox(height: 4),
+        ]),
+      ),
+    ]);
   }
 
   Widget _bigTotal(String label, String amount, Color color) => FittedBox(
@@ -623,6 +688,10 @@ class _ClientCardState extends State<ClientCard> {
             itemBuilder: (_) => [
               PopupMenuItem(value: 'edit', child: Text(tr('Изменить', 'O‘zgartirish'))),
               if (_client?['telegram_linked'] == true) PopupMenuItem(value: 'unlink', child: Text(tr('Отвязать Telegram', 'Telegramni uzish'))),
+              if (_client != null)
+                _client!['kind'] == 'one_time'
+                    ? PopupMenuItem(value: 'regular', child: Text(tr('Сделать постоянным', 'Doimiy qilish')))
+                    : PopupMenuItem(value: 'one_time', child: Text(tr('Перевести в разовые', 'Bir martaliklarga o‘tkazish'))),
               PopupMenuItem(
                 value: 'archive',
                 child: Text(_client?['archived'] == true ? tr('Вернуть из архива', 'Arxivdan qaytarish') : tr('В архив', 'Arxivga')),
@@ -642,7 +711,7 @@ class _ClientCardState extends State<ClientCard> {
           return ListView(
             padding: const EdgeInsets.only(bottom: 32),
             children: [
-              _balanceCard(c, bal, d['total_usd'], d['rate']),
+              c['kind'] == 'one_time' ? _oneTimeCard(c, bal) : _balanceCard(c, bal, d['total_usd'], d['rate']),
               for (final p in (pend['payouts'] ?? []) as List) PayoutCard(p, onChanged: _refresh, showClient: false),
               for (final t in pend['transfers']) DealCard(t, onChanged: _refresh, showClient: false),
               for (final p in pend['payments']) RequestCard({...p, 'type': 'payment'}, onChanged: _refresh, showClient: false),

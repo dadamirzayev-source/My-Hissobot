@@ -220,6 +220,16 @@ def movements(product_id: int | None = None, db: Session = Depends(get_db)):
 
 # ---------- клиенты ----------
 
+def _what(db: Session, client_id: int) -> dict:
+    """Что взял разовый клиент: товары последней выдачи и когда."""
+    t = db.scalars(select(Transfer).where(Transfer.client_id == client_id, Transfer.direction == "out",
+                                          Transfer.status == "confirmed").order_by(Transfer.id.desc())).first()
+    if t is None:
+        return {}
+    return {"what": ", ".join(f"{i.product_name}{'' if i.qty == 1 else f' ×{fmt_qty(i.qty)}'}" for i in t.items),
+            "what_at": js.dt(t.created_at)}
+
+
 @api.get("/clients")
 def client_list(archived: bool = False, db: Session = Depends(get_db)):
     balances = ledger.all_balances(db)
@@ -237,12 +247,7 @@ def client_list(archived: bool = False, db: Session = Depends(get_db)):
         d["total_usd"] = (js.m((Decimal(bal.get("USD", 0)) + Decimal(bal.get("UZS", 0)) / usd_uzs).quantize(Decimal("0.01")))
                           if usd_uzs else None)
         if c.kind == "one_time":
-            # что взял: товары последней выдачи
-            t = db.scalars(select(Transfer).where(Transfer.client_id == c.id, Transfer.direction == "out",
-                                                  Transfer.status == "confirmed").order_by(Transfer.id.desc())).first()
-            if t is not None:
-                d["what"] = ", ".join(f"{i.product_name}{'' if i.qty == 1 else f' ×{fmt_qty(i.qty)}'}" for i in t.items)
-                d["what_at"] = js.dt(t.created_at)
+            d.update(_what(db, c.id))
         out.append(d)
     return out
 
@@ -264,6 +269,8 @@ def client_card(client_id: int, db: Session = Depends(get_db)):
     c = clients.get_client(db, client_id)
     rep = reports.client_report(db, client_id)
     out = {"client": js.client(c), **js.report(rep)}
+    if c.kind == "one_time":
+        out["client"].update(_what(db, c.id))
     rate = rates.latest(db)
     bal = rep["balance"]
     out["rate"] = {"usd_uzs": js.m(rate.usd_uzs), "date": rate.on_date.isoformat()} if rate and rate.usd_uzs else None
