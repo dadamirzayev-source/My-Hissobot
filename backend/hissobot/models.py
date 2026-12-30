@@ -350,3 +350,45 @@ class ExchangeRate(Base):
     on_date: Mapped[date] = mapped_column(Date, primary_key=True)
     usd_uzs: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     source: Mapped[str] = mapped_column(String(20), default="cbu")
+
+
+class Investment(Base):
+    """Проект, в который владелец вложил деньги. С долгами клиентов не смешивается."""
+
+    __tablename__ = "investments"
+    __table_args__ = (CheckConstraint("status IN ('active','done','loss')", name="investment_status"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    partner: Mapped[str | None] = mapped_column(String(200))
+    share_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # ваша доля, %
+    started_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    entries: Mapped[list["InvestmentEntry"]] = relationship(
+        back_populates="investment", order_by="InvestmentEntry.on_date.desc(), InvestmentEntry.id.desc()",
+        cascade="all, delete-orphan")
+
+
+class InvestmentEntry(Base):
+    """Движение денег по проекту: in — вложил; return — вернулось вложенное; profit — прибыль."""
+
+    __tablename__ = "investment_entries"
+    __table_args__ = (
+        CheckConstraint("kind IN ('in','return','profit')", name="investment_entry_kind"),
+        CheckConstraint(CUR_CHECK, name="investment_entry_currency"),
+        CheckConstraint("amount > 0", name="investment_entry_amount_pos"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investment_id: Mapped[int] = mapped_column(ForeignKey("investments.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[Decimal] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3))
+    on_date: Mapped[date] = mapped_column(Date)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    investment: Mapped[Investment] = relationship(back_populates="entries")

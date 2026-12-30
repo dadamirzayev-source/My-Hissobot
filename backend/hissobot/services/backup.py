@@ -191,6 +191,21 @@ def build_excel(db: Session) -> bytes:
                      f"{e.ref_type} №{e.ref_id}" if e.ref_type else ""])
     sheet("История", ["Дата", "Клиент", "Кто", "Что", "Комментарий", "Запись"], rows)
 
+    from hissobot.models import Investment
+    from hissobot.services import investments as inv_svc
+    st = {"active": "активный", "done": "завершён", "loss": "убыток"}
+    rows = []
+    for i in db.scalars(select(Investment).order_by(Investment.id)).all():
+        t = inv_svc.totals(i.entries, usd_uzs)
+        rows.append([i.name, i.partner, f(i.share_pct), i.started_on.strftime("%d.%m.%Y") if i.started_on else "", st.get(i.status, i.status),
+                     f(t["invested_usd"]), f(t["returned_usd"]), f(t["profit_usd"]), f(t["left_usd"]), i.note])
+    sheet("Инвестиции", ["Проект", "Партнёр", "Доля %", "С", "Статус", "Вложено $", "Вернулось $", "Прибыль $",
+                         "Осталось вернуть $", "Заметка"], rows)
+    kinds = {"in": "вложил", "return": "возврат", "profit": "прибыль"}
+    rows = [[e.on_date.strftime("%d.%m.%Y"), e.investment.name, kinds[e.kind], f(e.amount), e.currency, e.comment]
+            for i in db.scalars(select(Investment).order_by(Investment.id)).all() for e in reversed(i.entries)]
+    sheet("Инвестиции — движения", ["Дата", "Проект", "Что", "Сумма", "Валюта", "Комментарий"], rows)
+
     if usd_uzs:
         wb.create_sheet("Курс").append([f"Курс ЦБ: 1 USD = {usd_uzs} UZS ({rate.on_date.isoformat()})"])
     out = io.BytesIO()

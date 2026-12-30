@@ -19,6 +19,9 @@ def test_backup_restore_roundtrip(db, setup):
     payments.owner_record(db, a, "120000", "UZS", "naqd")
     payouts.create(db, a, "5", "USD")
     one_time.create_debt(db, "Санжар", "+998900000000", "Инвертор 5 кВт", 1, "650", "USD", "500", "в январе")
+    from hissobot.services import investments
+    inv = investments.save(db, None, {"name": "Магазин", "started_on": "2026-03-15"})
+    investments.add_entry(db, inv.id, "in", "5000", "USD", "2026-03-15")
     before = _state(db)
     blob = backup.export_json(db)
 
@@ -29,6 +32,7 @@ def test_backup_restore_roundtrip(db, setup):
     assert _state(db) != before
 
     counts = backup.restore(db, blob)
+    assert counts["investments"] == 1 and counts["investment_entries"] == 1
     assert counts["clients"] == 3 and counts["ledger_entries"] > 0
     assert _state(db) == before
     # после восстановления новые записи получают новые номера
@@ -39,7 +43,7 @@ def test_backup_restore_roundtrip(db, setup):
 def test_excel_and_caption(db, setup):
     one_time.create_debt(db, "Санжар", None, "Аккумулятор", 2, "100", "USD", "50")
     wb = load_workbook(io.BytesIO(backup.build_excel(db)))
-    assert wb.sheetnames[:4] == ["Клиенты", "Разовые долги", "Склад", "История"]
+    assert wb.sheetnames[:6] == ["Клиенты", "Разовые долги", "Склад", "История", "Инвестиции", "Инвестиции — движения"]
     rows = list(wb["Разовые долги"].values)
     assert rows[1][0] == "Санжар" and "Аккумулятор × 2" in rows[1][2] and rows[1][4] == 150
     assert "Клиентов: 3" in backup.caption(db)

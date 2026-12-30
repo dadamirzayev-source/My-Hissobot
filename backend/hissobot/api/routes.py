@@ -17,6 +17,7 @@ from hissobot.services import (
     catalog,
     clients,
     corrections,
+    investments,
     ledger,
     payments,
     payouts,
@@ -119,7 +120,76 @@ def dashboard(db: Session = Depends(get_db)):
         "pending_payments": count(PaymentRequest), "pending_returns": count(ReturnRequest),
         "pending_transfers": count(Transfer), "pending_payouts": count(Payout),
         "rate": {"usd_uzs": js.m(rate.usd_uzs), "date": rate.on_date.isoformat()} if rate else None,
+        "investments": _invest_line(db),
     }
+
+
+def _invest_line(db: Session) -> dict:
+    t = investments.overview(db)["totals"]
+    return {"active": t["active_count"], "left": js.money_map(t["left"]), "left_usd": js.m(t["left_usd"]) if t["left_usd"] is not None else None}
+
+
+# ---------- инвестиции ----------
+
+def _inv(i, t: dict, entries: bool = False) -> dict:
+    out = {"id": i.id, "name": i.name, "partner": i.partner, "share_pct": js.m(i.share_pct) if i.share_pct is not None else None,
+           "started_on": i.started_on.isoformat() if i.started_on else None, "note": i.note, "status": i.status,
+           "totals": _inv_totals(t)}
+    if entries:
+        out["entries"] = [{"id": e.id, "kind": e.kind, "amount": js.m(e.amount), "currency": e.currency,
+                           "on_date": e.on_date.isoformat(), "comment": e.comment} for e in i.entries]
+    return out
+
+
+def _inv_totals(t: dict) -> dict:
+    out = {}
+    for k, v in t.items():
+        if isinstance(v, dict):
+            out[k] = js.money_map(v)
+        elif isinstance(v, Decimal):
+            out[k] = js.m(v)
+        else:
+            out[k] = v
+    return out
+
+
+@api.get("/investments")
+def investment_list(db: Session = Depends(get_db)):
+    ov = investments.overview(db)
+    return {"totals": _inv_totals(ov["totals"]), "projects": [_inv(i, t) for i, t in ov["projects"]],
+            "rate": js.m(ov["rate"]) if ov["rate"] else None}
+
+
+@api.post("/investments")
+def investment_create(body: dict, db: Session = Depends(get_db)):
+    i = investments.save(db, None, body)
+    return _inv(i, investments.totals(i.entries, investments.rate(db)), True)
+
+
+@api.get("/investments/{iid}")
+def investment_get(iid: int, db: Session = Depends(get_db)):
+    i = investments.get(db, iid)
+    return _inv(i, investments.totals(i.entries, investments.rate(db)), True)
+
+
+@api.patch("/investments/{iid}")
+def investment_edit(iid: int, body: dict, db: Session = Depends(get_db)):
+    i = investments.save(db, iid, body)
+    return _inv(i, investments.totals(i.entries, investments.rate(db)), True)
+
+
+@api.post("/investments/{iid}/entries")
+def investment_entry(iid: int, body: dict, db: Session = Depends(get_db)):
+    investments.add_entry(db, iid, body.get("kind", ""), body.get("amount"), body.get("currency", "USD"),
+                          body.get("on_date"), body.get("comment"))
+    return investment_get(iid, db)
+
+
+@api.delete("/investments/{iid}/entries/{eid}")
+def investment_entry_delete(iid: int, eid: int, db: Session = Depends(get_db)):
+    investments.delete_entry(db, iid, eid)
+    db.expire_all()
+    return investment_get(iid, db)
 
 
 # ---------- каталог ----------
