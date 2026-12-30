@@ -124,6 +124,37 @@ def dashboard(db: Session = Depends(get_db)):
     }
 
 
+@api.get("/today")
+def today(db: Session = Depends(get_db)):
+    """Операции за сегодня (по Ташкенту) по всем клиентам — для главной мини-приложения."""
+    from datetime import datetime, time as dtime
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Asia/Tashkent")
+    start = datetime.combine(datetime.now(tz).date(), dtime.min, tz)
+    events = db.scalars(select(HistoryEvent).where(HistoryEvent.ref_type.is_not(None), HistoryEvent.created_at >= start)
+                        .order_by(HistoryEvent.id.desc()).limit(200)).all()
+    names = _names(db)
+    models = {"transfer": Transfer, "payment": PaymentRequest, "payout": Payout, "return": ReturnRequest}
+    seen, out = set(), []
+    for e in events:
+        key = (e.ref_type, e.ref_id)
+        model = models.get(e.ref_type)
+        if key in seen or not model:
+            continue
+        seen.add(key)
+        r = db.get(model, e.ref_id)
+        if r is None:
+            continue
+        amount = transfers.totals_text(r.items) if e.ref_type in ("transfer", "return") else fmt_money(r.amount, r.currency)
+        out.append({"ref_type": e.ref_type, "ref_id": e.ref_id, "client_id": r.client_id, "client": names.get(r.client_id),
+                    "direction": getattr(r, "direction", None), "status": r.status, "amount": amount,
+                    "created_at": js.dt(r.created_at)})
+        if len(out) >= 20:
+            break
+    return out
+
+
 def _invest_line(db: Session) -> dict:
     t = investments.overview(db)["totals"]
     return {"active": t["active_count"], "left": js.money_map(t["left"]), "left_usd": js.m(t["left_usd"]) if t["left_usd"] is not None else None}

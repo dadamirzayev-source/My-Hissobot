@@ -157,3 +157,56 @@ def issue_token_for_tests(db: Session, owner_id: int) -> str:
                         expires_at=now() + timedelta(days=1)))
     db.commit()
     return token
+
+
+# ---------- PIN для мини-приложения в Telegram ----------
+
+PIN_TRIES = 5
+PIN_LOCK = timedelta(minutes=15)
+PIN_SESSION = timedelta(hours=12)
+
+
+def owner_by_telegram(db: Session, telegram_id: int) -> Owner | None:
+    return db.scalars(select(Owner).where(Owner.telegram_id == telegram_id)).first()
+
+
+def _check_pin_format(pin: str) -> str:
+    pin = (pin or "").strip()
+    if not (pin.isdigit() and len(pin) == 4):
+        raise DomainError("PIN — 4 цифры")
+    return pin
+
+
+def pin_login(db: Session, owner: Owner, pin: str) -> str:
+    """Проверяет PIN (или задаёт его при первом входе) и выдаёт токен на 12 часов."""
+    pin = _check_pin_format(pin)
+    owner = db.scalars(select(Owner).where(Owner.id == owner.id).with_for_update()).first()
+    if owner.pin_locked_until and owner.pin_locked_until > now():
+        mins = int((owner.pin_locked_until - now()).total_seconds() // 60) + 1
+        db.rollback()
+        raise DomainError(f"Слишком много ошибок. Попробуйте через {mins} мин.", 429)
+    if owner.pin_hash is None:
+        owner.pin_hash = hash_password(pin)
+    elif not verify_password(pin, owner.pin_hash):
+        owner.pin_fails = (owner.pin_fails or 0) + 1
+        left = PIN_TRIES - owner.pin_fails
+        if left <= 0:
+            owner.pin_fails, owner.pin_locked_until = 0, now() + PIN_LOCK
+            db.commit()
+            raise DomainError("Слишком много ошибок. Вход закрыт на 15 минут.", 429)
+        db.commit()
+        raise DomainError(f"Неверный PIN. Осталось попыток: {left}", 401)
+    owner.pin_fails, owner.pin_locked_until = 0, None
+    token = secrets.token_urlsafe(32)
+    db.add(OwnerSession(owner_id=owner.id, token_hash=_h(token), device="Telegram мини-приложение", created_at=now(),
+                        expires_at=now() + PIN_SESSION))
+    db.commit()
+    return token
+
+
+def reset_pin(db: Session, telegram_id: int) -> None:
+    o = owner_by_telegram(db, telegram_id)
+    if o is None:
+        raise DomainError("Нет доступа", 403)
+    o.pin_hash, o.pin_fails, o.pin_locked_until = None, 0, None
+    db.commit()

@@ -63,6 +63,10 @@ def current_client(x_telegram_init_data: str | None = Header(default=None), db: 
     return c
 
 
+def telegram_user(x_telegram_init_data: str | None = Header(default=None)) -> dict:
+    return check_init_data(x_telegram_init_data or "", settings.bot_token)
+
+
 def notifier(request: Request) -> Notifier:
     return getattr(request.app.state, "notifier", None) or Notifier()
 
@@ -268,6 +272,34 @@ async def upload_receipt(rid: int, request: Request, bg: BackgroundTasks, file: 
     receipts.save(db, "payment", rid, await file.read())
     bg.add_task(notifier(request).client_receipt_added, f"payment:{rid}")
     return {"ok": True}
+
+
+# ---------- владелец: вход по Telegram + PIN, дальше обычный API владельца ----------
+
+@tma.get("/whoami")
+def whoami(user: dict = Depends(telegram_user), db: Session = Depends(get_db)):
+    from hissobot.services import auth
+
+    o = auth.owner_by_telegram(db, int(user["id"]))
+    if o is not None:
+        return {"role": "owner", "name": o.name, "has_pin": o.pin_hash is not None, "shop": settings.shop_name}
+    c = clients.client_by_telegram(db, int(user["id"]))
+    return {"role": "client" if c else None, "shop": settings.shop_name}
+
+
+class PinIn(BaseModel):
+    pin: str
+
+
+@tma.post("/owner/login")
+def owner_login(body: PinIn, user: dict = Depends(telegram_user), db: Session = Depends(get_db)):
+    """PIN верный — токен владельца на 12 часов (тот же, что у APK, только короче)."""
+    from hissobot.services import auth
+
+    o = auth.owner_by_telegram(db, int(user["id"]))
+    if o is None:
+        raise DomainError("Нет доступа", 403)
+    return {"token": auth.pin_login(db, o, body.pin)}
 
 
 # ---------- сама страница ----------

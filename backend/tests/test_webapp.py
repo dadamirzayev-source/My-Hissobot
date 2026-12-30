@@ -85,3 +85,29 @@ def test_client_flow(api, tma, setup, notifier, db):
     assert [c["text"] for c in me["operations"][2]["comments"]] == ["naqd", "kartaga"]
     # другой клиент ничего этого не видит
     assert tma("GET", "/me", tg=OTHER_TG).json()["operations"] == []
+
+
+def test_owner_pin_login(api, tma, setup, db):
+    from tests.conftest import OWNER_TG
+    who = tma("GET", "/whoami", tg=OWNER_TG).json()
+    assert who["role"] == "owner" and who["has_pin"] is False
+    assert tma("GET", "/whoami").json()["role"] == "client"
+    assert tma("GET", "/whoami", tg=9999).json()["role"] is None
+    # клиент не может войти как владелец
+    assert tma("POST", "/owner/login", json={"pin": "1234"}).status_code == 403
+    assert tma("POST", "/owner/login", tg=OWNER_TG, json={"pin": "12a4"}).status_code == 400
+    # первый вход задаёт PIN
+    tok = tma("POST", "/owner/login", tg=OWNER_TG, json={"pin": "1234"}).json()["token"]
+    dash = api.get("/api/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert dash.status_code == 200
+    assert api.get("/api/today", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    assert tma("GET", "/whoami", tg=OWNER_TG).json()["has_pin"] is True
+    # неверный PIN: 5 ошибок — блокировка, даже верный PIN не пускает
+    for left in (4, 3, 2, 1):
+        r = tma("POST", "/owner/login", tg=OWNER_TG, json={"pin": "0000"})
+        assert r.status_code == 401 and str(left) in r.json()["detail"]
+    assert tma("POST", "/owner/login", tg=OWNER_TG, json={"pin": "0000"}).status_code == 429
+    assert tma("POST", "/owner/login", tg=OWNER_TG, json={"pin": "1234"}).status_code == 429
+    from hissobot.services import auth
+    auth.reset_pin(db, OWNER_TG)
+    assert tma("POST", "/owner/login", tg=OWNER_TG, json={"pin": "5678"}).status_code == 200

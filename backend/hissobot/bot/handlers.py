@@ -875,6 +875,15 @@ def make_router(notifier: Notifier) -> Router:  # noqa: C901 — один фай
                          f"{fmt_qty(x['at_clients'])} {tx.e(p.unit)}")
         await m.answer("\n".join(lines))
 
+    @r.message(Command("resetpin"))
+    async def o_reset_pin(m: Message, state: FSMContext):
+        """Забыли PIN мини-приложения: сбрасываем, при следующем входе зададите новый."""
+        await state.clear()
+        if not await owner_only(m):
+            return
+        await in_db(lambda db: auth.reset_pin(db, m.from_user.id))
+        await m.answer("🔢 PIN мини-приложения сброшен. Откройте приложение и придумайте новый.", reply_markup=OWNER_MENU)
+
     @r.message(F.text == O_PASS)
     @r.message(Command("password"))
     async def o_password(m: Message, state: FSMContext):

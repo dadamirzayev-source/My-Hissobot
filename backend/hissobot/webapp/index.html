@@ -134,12 +134,13 @@ function bindOps() {
 
 // ---------- навигация ----------
 function go(name, arg) { stack.push([name, arg]); render(); }
-function back() { stack.pop(); if (!stack.length) stack.push(["home"]); render(); }
+function back() { stack.pop(); if (!stack.length) stack.push([WHO && WHO.role === "owner" ? "ohome" : "home"]); render(); }
 function render() {
   const [name, arg] = stack[stack.length - 1];
   if (tg) stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide();
   bar(null); window.scrollTo(0, 0);
-  ({home, history, form, op}[name])(arg);
+  const fn = {home, history, form, op, pin, ohome, oclients, oclient, omoney, ogoods, oreq}[name];
+  Promise.resolve(fn(arg)).catch((e) => { if (e.message) toast(e.message); });
 }
 async function reload() { D = await api("/me"); L = D.client.lang; document.documentElement.lang = L; }
 
@@ -284,9 +285,268 @@ function op(arg) {
   if (!["transfer", "payment", "payout"].includes(o.ref_type)) bar(null);
 }
 
+
+// ======================= ВЛАДЕЛЕЦ =======================
+let TOKEN = sessionStorage.getItem("ownerToken") || "", WHO = null, PRODUCTS = null;
+async function oapi(path, opt = {}) {
+  const h = {"Authorization": "Bearer " + TOKEN};
+  if (opt.json) { h["Content-Type"] = "application/json"; opt.body = JSON.stringify(opt.json); }
+  const r = await fetch("/api" + path, {method: opt.method || (opt.body ? "POST" : "GET"), headers: h, body: opt.body});
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (r.status === 401) { TOKEN = ""; sessionStorage.removeItem("ownerToken"); stack = [["pin"]]; render(); throw new Error("Нужно ввести PIN заново"); }
+  if (!r.ok) throw new Error((j && j.detail) || "Ошибка связи");
+  return j;
+}
+const num = (s) => String(s || "").replace(/\s/g, "").replace(",", ".");
+const fmtTot = (v) => money(v, "USD");
+
+function pin() {
+  let code = "", first = null;
+  const setNew = !WHO.has_pin;
+  const draw = (msg) => {
+    const title = setNew ? (first ? "Повторите PIN" : "Придумайте PIN из 4 цифр") : `${esc(WHO.name)}, введите PIN`;
+    $("#app").innerHTML = `<div style="text-align:center;padding:50px 10px 0"><div style="font-size:46px">🔋</div>
+      <div style="font-size:20px;font-weight:700;margin:14px 0 6px">${title}</div>
+      <div class="mut">${msg ? `<span class="rd">${esc(msg)}</span>` : setNew ? "Его будете вводить при каждом входе" : "Вход только с вашего Telegram"}</div>
+      <div style="display:flex;gap:16px;justify-content:center;margin:28px 0">${[0, 1, 2, 3].map((i) => `<span style="width:16px;height:16px;border-radius:50%;${i < code.length ? "background:#2f7bff" : "border:2px solid #8b9bb4"}"></span>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:0 30px">
+      ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map((k) => k === "" ? "<div></div>" : `<button class="card" data-k="${k}" style="margin:0;padding:14px;font-size:22px;font-weight:600;${k === "⌫" ? "border:0;background:none" : ""}">${k}</button>`).join("")}</div>
+      ${!setNew ? `<div class="mut" style="margin-top:22px">Забыли PIN? Напишите боту /resetpin</div>` : ""}</div>`;
+    document.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => press(b.dataset.k));
+  };
+  const press = async (k) => {
+    if (k === "⌫") { code = code.slice(0, -1); draw(); return; }
+    if (code.length >= 4) return;
+    code += k; draw();
+    if (code.length < 4) return;
+    if (setNew && !first) { first = code; code = ""; setTimeout(() => draw(), 150); return; }
+    if (setNew && first !== code) { first = null; code = ""; haptic("error"); draw("PIN не совпал, придумайте заново"); return; }
+    try {
+      const r = await api("/owner/login", {json: {pin: code}});
+      TOKEN = r.token; sessionStorage.setItem("ownerToken", TOKEN); WHO.has_pin = true; haptic("success");
+      stack = [["ohome"]]; render();
+    } catch (e) { code = ""; haptic("error"); draw(e.message); }
+  };
+  draw();
+}
+
+async function ohome() {
+  $("#app").innerHTML = `<div class="center mut">…</div>`;
+  const [d, today] = await Promise.all([oapi("/dashboard"), oapi("/today")]);
+  const line = (code, v, label, cls) => Number(v) ? `<div class="ln"><span class="row"><span class="chip ${code.toLowerCase()}">${code}</span>${label}</span><b class="${cls}">${money(v, code)}</b></div>` : "";
+  const OT = (o) => ({transfer: o.direction === "in" ? `Купили товар у ${esc(o.client)}` : `Передан товар: ${esc(o.client)}`,
+    payment: `${esc(o.client)} оплатил`, payout: `Выданы деньги: ${esc(o.client)}`, return: `Возврат от ${esc(o.client)}`}[o.ref_type]);
+  const down = (o) => o.ref_type === "payment" || o.ref_type === "return" || (o.ref_type === "transfer" && o.direction === "in");
+  $("#app").innerHTML = `
+    <div class="card"><div class="mut">Клиенты должны вам${d.debt_in_usd != null ? " (по курсу ЦБ)" : ""}</div>
+      <div class="big g">${d.debt_in_usd != null ? fmtTot(d.debt_in_usd) : money(d.debt.USD, "USD")}</div>
+      ${line("USD", d.debt.USD, "Долг клиентов", "")}${line("UZS", d.debt.UZS, "Долг клиентов", "")}
+      ${Number(d.prepaid_in_usd || d.prepaid.USD || d.prepaid.UZS) ? `<div class="ln"><span class="mut">Вы должны клиентам</span><b class="or">${d.prepaid_in_usd != null ? fmtTot(d.prepaid_in_usd) : money(d.prepaid.USD, "USD")}</b></div>` : ""}</div>
+    <div class="btns"><div class="card" style="margin:0;text-align:center" id="w1"><div style="font-size:26px;font-weight:900" class="${d.wait_owner ? "or" : ""}">${d.wait_owner}</div><div class="mut">Ждут вас</div></div>
+      <div class="card" style="margin:0;text-align:center" id="w2"><div style="font-size:26px;font-weight:900">${d.wait_client}</div><div class="mut">Ждут клиентов</div></div></div>
+    <div class="btns"><button class="btn" id="cl">👥 Клиенты</button><button class="btn o" id="rq">🔔 Заявки${d.wait_owner ? " · " + d.wait_owner : ""}</button></div>
+    <div class="card"><b>📜 Сегодня</b>${today.length ? today.map((o) => `<div class="op" data-c="${o.client_id}"><div class="ic">${ICON({...o, down: down(o)})}</div>
+        <div class="m"><div class="tt">${OT(o)}</div><div class="mut">№${o.ref_id} · ${short(o.created_at)}</div></div>
+        <div><div class="amt ${o.status === "rejected" || o.status === "cancelled" ? "dead" : down(o) ? "g" : "or"}">${esc(o.amount)}</div><div class="st">${o.status === "pending" ? '<span class="or">● ждёт</span>' : ""}</div></div></div>`).join("")
+      : `<div class="mut" style="padding:10px 0">Сегодня операций нет</div>`}</div>`;
+  $("#cl").onclick = () => go("oclients", {tab: "regular", q: ""});
+  $("#rq").onclick = $("#w1").onclick = () => go("oreq", {tab: "me"});
+  $("#w2").onclick = () => go("oreq", {tab: "client"});
+  document.querySelectorAll("[data-c]").forEach((el) => el.onclick = () => go("oclient", {id: +el.dataset.c}));
+}
+
+async function oclients(arg) {
+  if (!arg.list) { $("#app").innerHTML = `<div class="center mut">…</div>`; arg.list = await oapi("/clients"); }
+  const q = arg.q.toLowerCase(), all = arg.list.filter((c) => !c.archived);
+  const cnt = (k) => all.filter((c) => (c.kind || "regular") === k).length;
+  const list = all.filter((c) => (c.kind || "regular") === arg.tab && (!q || c.name.toLowerCase().includes(q) || (c.phone || "").replace(/\D/g, "").includes(q.replace(/\D/g, "") || "~")))
+    .sort((a, b) => Math.abs(Number(b.total_usd || 0)) - Math.abs(Number(a.total_usd || 0)));
+  const row = (c) => {
+    const t = c.total_usd != null ? Number(c.total_usd) : Number(c.balance.USD || 0);
+    const st = t > 0 ? ["or", fmtTot(t), "должен"] : t < 0 ? ["g", fmtTot(t), "вы должны"] : ["g", "✓ 0", "закрыт"];
+    return `<div class="op" data-c="${c.id}"><div class="ic">👤</div><div class="m"><div class="tt">${esc(c.name)}</div><div class="mut">${esc(c.phone || (c.last_op_at ? short(c.last_op_at) : ""))}</div></div>
+      <div><div class="amt ${st[0]}">${st[1]}</div><div class="st ${st[0]}">${st[2]}</div></div></div>`;
+  };
+  $("#app").innerHTML = `<label class="in"><span>🔍 Поиск по имени или телефону</span><input id="q" value="${esc(arg.q)}"></label>
+    <div class="tabs"><button data-t="regular" class="${arg.tab === "regular" ? "on" : ""}">Постоянные · ${cnt("regular")}</button><button data-t="one_time" class="${arg.tab === "one_time" ? "on" : ""}">Разовые · ${cnt("one_time")}</button></div>
+    <div id="list">${list.map(row).join("") || '<div class="mut center">Никого не нашёл</div>'}</div>`;
+  document.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { arg.tab = b.dataset.t; render(); });
+  $("#q").oninput = (e) => { arg.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#q"); i.focus(); i.setSelectionRange(pos, pos); };
+  document.querySelectorAll("[data-c]").forEach((el) => el.onclick = () => go("oclient", {id: +el.dataset.c}));
+}
+
+function oOps(history) {
+  const out = [], byRef = {};
+  for (const e of [...history].reverse()) {
+    if (!e.ref_type || !e.ref_id) continue;
+    const key = e.ref_type + ":" + e.ref_id; let op = byRef[key];
+    if (!op) { op = byRef[key] = {...e, comments: []}; out.push(op); }
+    else { op.amount = e.amount; op.ref_status = e.ref_status; op.has_receipt = e.has_receipt; }
+    const n = (e.comment || "").trim();
+    if (n && !op.comments.some((c) => c.text === n)) op.comments.push({who: e.actor, text: n});
+  }
+  return out.reverse();
+}
+
+async function oclient(arg) {
+  $("#app").innerHTML = `<div class="center mut">…</div>`;
+  const d = await oapi(`/clients/${arg.id}`);
+  const b = d.balance, usd = Number(b.USD || 0), uzs = Number(b.UZS || 0), t = d.total_usd != null ? Number(d.total_usd) : null;
+  const head = t == null ? "" : t > 0 ? `<div class="mut">Долг клиента (по курсу ЦБ)</div><div class="big or">${fmtTot(t)}</div>`
+    : t < 0 ? `<div class="mut">Ваш долг клиенту (по курсу ЦБ)</div><div class="big g">${fmtTot(t)}</div>` : `<div class="big g" style="font-size:22px">✓ Расчёт закрыт</div>`;
+  const cur = (code, v) => v === 0 ? "" : `<div class="ln"><span class="row"><span class="chip ${code.toLowerCase()}">${code}</span>${v > 0 ? "Должен" : "Вы должны"}</span><b>${money(v, code)}</b></div>`;
+  const title = (o) => ({transfer: o.direction === "in" ? "Приём товара" : "Выдача товара", payment: "Оплата от клиента", payout: "Выдача денег", return: "Возврат товара"}[o.ref_type]);
+  const down = (o) => o.ref_type === "payment" || o.ref_type === "return" || (o.ref_type === "transfer" && o.direction === "in");
+  const st = (o) => ({confirmed: '<span class="g">✓ подтверждено</span>', approved: '<span class="g">✓ подтверждено</span>', pending: '<span class="or">● ждёт</span>',
+    rejected: '<span class="mut">✕ отклонено</span>', cancelled: '<span class="mut">✕ отменено</span>'}[o.ref_status] || "");
+  const ops = oOps(d.history);
+  $("#app").innerHTML = `<div class="h" style="font-size:19px">${esc(d.client.name)}</div><div class="mut" style="margin-bottom:10px">${esc(d.client.phone || "")}</div>
+    <div class="card">${head}${cur("USD", usd)}${cur("UZS", uzs)}</div>
+    <div class="btns"><button class="btn s" data-a="out">📦 Передать товар</button><button class="btn s" data-a="pay">💵 Принять оплату</button>
+      <button class="btn o s" data-a="in">🛒 Принять товар</button><button class="btn o s" data-a="payout">💸 Выдать деньги</button></div>
+    <div class="card"><b>История операций</b>${ops.map((o) => {
+      const dd = o.ref_status === "rejected" || o.ref_status === "cancelled";
+      return `<div class="op" style="cursor:default"><div class="ic">${ICON({...o, down: down(o)})}</div><div class="m"><div class="tt${dd ? " mut" : ""}">${title(o)}</div>
+        <div class="mut">№${o.ref_id} · ${short(o.created_at)}${o.has_receipt ? ` · <span class="link" data-r="${o.ref_type}:${o.ref_id}">🧾 чек</span>` : ""}</div>
+        ${o.comments.map((c) => `<div class="cm">💬 ${c.who === "client" ? "Клиент" : "Вы"}: ${esc(c.text)}</div>`).join("")}</div>
+        <div><div class="amt ${dd ? "dead" : down(o) ? "g" : "or"}">${esc(o.amount || "")}</div><div class="st">${st(o)}</div></div></div>`;
+    }).join("") || '<div class="mut" style="padding:10px 0">Операций пока нет</div>'}</div>
+    <div class="mut">Исправить подтверждённую операцию можно в приложении APK (по паролю).</div>`;
+  document.querySelectorAll("[data-a]").forEach((x) => x.onclick = () => {
+    const a = x.dataset.a, base = {id: arg.id, name: d.client.name};
+    go(a === "pay" || a === "payout" ? "omoney" : "ogoods", {...base, kind: a});
+  });
+  document.querySelectorAll("[data-r]").forEach((x) => x.onclick = async () => {
+    const [t, id] = x.dataset.r.split(":");
+    const r = await fetch(`/api/${t}s/${id}/receipt`, {headers: {"Authorization": "Bearer " + TOKEN}});
+    if (!r.ok) { toast("Чек не загрузился"); return; }
+    const url = URL.createObjectURL(await r.blob());
+    x.closest(".m").insertAdjacentHTML("beforeend", `<img class="rc" src="${url}">`); x.remove();
+  });
+}
+
+function omoney(arg) {
+  const st = arg.st || (arg.st = {cur: "USD", amount: "", comment: "", file: null});
+  const pay = arg.kind === "pay";
+  $("#app").innerHTML = `<div class="h" style="font-size:18px">${pay ? "💵 Принять оплату" : "💸 Выдать деньги"}</div>
+    <div class="mut" style="margin-bottom:12px">Клиент: <b style="color:#fff">${esc(arg.name)}</b></div>
+    <div class="tabs"><button data-cur="USD" class="${st.cur === "USD" ? "on" : ""}">$ USD</button><button data-cur="UZS" class="${st.cur === "UZS" ? "on" : ""}">SUM</button></div>
+    <label class="in"><span>Сумма</span><input id="amount" inputmode="decimal" value="${esc(st.amount)}"></label>
+    <label class="in"><span>Комментарий (необязательно)</span><input id="comment" value="${esc(st.comment)}"></label>
+    <label class="in file">🧾 ${st.file ? "Чек выбран: " + esc(st.file.name) : "Приложить чек (фото)"}<input type="file" accept="image/*" id="file" class="hide"></label>
+    <div class="card"><div class="mut">После сохранения</div><div style="margin-top:4px">Запишется сразу, клиент получит уведомление в боте.</div></div>`;
+  const save = () => { st.amount = $("#amount").value.trim(); st.comment = $("#comment").value.trim(); };
+  document.querySelectorAll("[data-cur]").forEach((b) => b.onclick = () => { save(); st.cur = b.dataset.cur; render(); });
+  $("#file").onchange = (e) => { save(); st.file = e.target.files[0] || null; render(); };
+  bar("Сохранить", async () => {
+    save();
+    if (!(Number(num(st.amount)) > 0)) throw new Error("Напишите сумму");
+    const r = await oapi(`/clients/${arg.id}/${pay ? "payments" : "payouts"}`, {json: {amount: num(st.amount), currency: st.cur, comment: st.comment || null}});
+    if (st.file) {
+      const fd = new FormData(); fd.append("file", st.file);
+      try { await oapi(`/${pay ? "payment" : "payout"}s/${r.id}/receipt`, {body: fd}); } catch (e) { toast("Чек не загрузился: " + e.message); }
+    }
+    haptic("success"); stack.pop(); render(); toast(`Сохранено (№${r.id})`);
+  });
+}
+
+async function ogoods(arg) {
+  const out = arg.kind === "out";
+  if (!PRODUCTS) { $("#app").innerHTML = `<div class="center mut">…</div>`; PRODUCTS = await oapi("/products"); }
+  if (!arg.prices) arg.prices = await oapi(`/clients/${arg.id}/prices?direction=${out ? "out" : "in"}`);
+  const st = arg.st || (arg.st = {cur: "USD", items: [{name: "", qty: "1", price: ""}], comment: ""});
+  const find = (name) => PRODUCTS.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  const field = (id, label, val, mode = "", list = "") => `<label class="in"><span>${label}</span><input id="${id}" ${mode ? `inputmode="${mode}"` : ""} ${list ? `list="${list}"` : ""} value="${esc(val)}"></label>`;
+  $("#app").innerHTML = `<div class="h" style="font-size:18px">${out ? "📦 Передать товар" : "🛒 Принять товар"}</div>
+    <div class="mut" style="margin-bottom:12px">Клиент: <b style="color:#fff">${esc(arg.name)}</b></div>
+    <div class="tabs"><button data-cur="USD" class="${st.cur === "USD" ? "on" : ""}">$ USD</button><button data-cur="UZS" class="${st.cur === "UZS" ? "on" : ""}">SUM</button></div>
+    <datalist id="pl">${PRODUCTS.filter((p) => p.is_active).map((p) => `<option value="${esc(p.name)}">${out && p.available != null ? "на складе " + Number(p.available) : ""}</option>`).join("")}</datalist>
+    ${st.items.map((it, i) => {
+      const p = find(it.name);
+      return `<div class="item">${st.items.length > 1 ? `<button class="x" data-del="${i}">✕</button>` : ""}
+        ${field(`n${i}`, "Товар (из склада или любой)", it.name, "", "pl")}
+        ${p ? `<div class="mut" style="margin:-4px 0 8px 4px">Со склада${p.available != null ? ` · свободно ${Number(p.available)}` : ""} · валюта ${p.currency === "USD" ? "$" : "сум"}</div>` : ""}
+        <div class="two">${field(`q${i}`, "Штук", it.qty, "numeric")}${field(`p${i}`, `Цена за штуку (${(p ? p.currency : st.cur) === "USD" ? "$" : "сум"})`, it.price, "decimal")}</div></div>`;
+    }).join("")}
+    <button class="btn o s" id="more" style="margin-bottom:10px">+ Ещё товар</button>
+    <label class="in"><span>Комментарий (необязательно)</span><input id="comment" value="${esc(st.comment)}"></label>
+    <div class="card"><div class="mut">После сохранения</div><div style="margin-top:4px">Запишется сразу${out ? ", товар уйдёт со склада" : ""}. Клиент получит уведомление в боте.</div></div>`;
+  const save = () => {
+    st.comment = $("#comment").value.trim();
+    st.items.forEach((it, i) => { it.name = $("#n" + i).value; it.qty = $("#q" + i).value.trim(); it.price = $("#p" + i).value.trim(); });
+  };
+  st.items.forEach((it, i) => $("#n" + i).onchange = () => {
+    save(); const p = find(it.name);
+    if (p && !it.price) it.price = String(Number(arg.prices[p.id] ?? p.price));
+    render();
+  });
+  document.querySelectorAll("[data-cur]").forEach((b) => b.onclick = () => { save(); st.cur = b.dataset.cur; render(); });
+  document.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { save(); st.items.splice(+b.dataset.del, 1); render(); });
+  $("#more").onclick = () => { save(); st.items.push({name: "", qty: "1", price: ""}); render(); };
+  bar("Сохранить", async () => {
+    save();
+    const items = st.items.filter((i) => i.name.trim());
+    if (!items.length) throw new Error("Добавьте товар");
+    const body = items.map((i) => {
+      const p = find(i.name), q = num(i.qty);
+      if (!/^\d+$/.test(q) || +q <= 0) throw new Error("Штук — целое число");
+      if (!p && !(Number(num(i.price)) >= 0 && i.price !== "")) throw new Error(`Напишите цену: ${i.name}`);
+      return p ? {product_id: p.id, qty: q, ...(i.price !== "" ? {price: num(i.price)} : {})}
+               : {name: i.name.trim(), qty: q, price: num(i.price), currency: st.cur};
+    });
+    const r = await oapi("/transfers", {json: {client_id: arg.id, items: body, comment: st.comment || null, direction: out ? "out" : "in"}});
+    PRODUCTS = null; haptic("success"); stack.pop(); render(); toast(`Сохранено (№${r.id})`);
+  });
+}
+
+async function oreq(arg) {
+  $("#app").innerHTML = `<div class="center mut">…</div>`;
+  let items;
+  if (arg.tab === "me") items = await oapi("/requests");
+  else {
+    const [tr, po] = await Promise.all([oapi("/transfers?status=pending"), oapi("/payouts?status=pending")]);
+    items = [...tr.filter((t) => t.awaiting === "client").map((t) => ({...t, type: "transfer"})), ...po.filter((p) => p.created_by === "owner")];
+  }
+  const total = (it) => it.amount ? money(it.amount, it.currency)
+    : Object.entries((it.items || []).reduce((a, i) => (a[i.currency] = (a[i.currency] || 0) + Number(i.line_total), a), {})).map(([c, v]) => money(v, c)).join(" + ");
+  const TT = (it) => ({payment: `💵 ${esc(it.client)} оплатил`, return: `↩️ ${esc(it.client)} вернул товар`,
+    transfer: it.direction === "in" ? `🛒 ${esc(it.client)} отдал товар` : `📦 ${esc(it.client)} получил товар`, payout: `💸 ${esc(it.client)} получил деньги`}[it.type]);
+  const up = (it) => it.type === "payment" || it.type === "return" || (it.type === "transfer" && it.direction === "in");
+  $("#app").innerHTML = `<div class="tabs"><button data-t="me" class="${arg.tab === "me" ? "on" : ""}">Ждут вас</button><button data-t="client" class="${arg.tab === "client" ? "on" : ""}">Ждут клиентов</button></div>
+    ${items.map((it) => `<div class="card"><div class="row sp"><b>${TT(it)}</b><b class="${up(it) ? "g" : "or"}">${esc(total(it))}</b></div>
+      <div class="mut">№${it.id} · ${short(it.created_at)}${it.has_receipt ? ` · <span class="link" data-r="${it.type}:${it.id}">🧾 чек</span>` : ""}</div>
+      ${(it.items || []).length ? `<div class="cm">${esc(it.items.map((i) => `${i.product} × ${Number(i.qty)}`).join(", "))}</div>` : ""}
+      ${it.client_comment ? `<div class="cm">💬 ${esc(it.client_comment)}</div>` : ""}
+      ${arg.tab === "me" ? `<div class="btns" style="margin:12px 0 0"><button class="btn s" data-ok="${it.type}:${it.id}">✅ Подтвердить</button><button class="btn o s" style="border-color:var(--r);color:var(--r)" data-no="${it.type}:${it.id}">❌ Отклонить</button></div>` : `<div class="mut" style="margin-top:6px">Ждёт подтверждения клиента</div>`}</div>`).join("")
+      || `<div class="mut center">${arg.tab === "me" ? "Нет заявок, которые ждут вас" : "Клиенты всё подтвердили"}</div>`}`;
+  document.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { arg.tab = b.dataset.t; render(); });
+  const decide = async (key, approve, btn) => {
+    const [t, id] = key.split(":");
+    if (!approve && tg && tg.showConfirm) { const ok = await new Promise((res) => tg.showConfirm("Отклонить заявку №" + id + "?", res)); if (!ok) return; }
+    btn.disabled = true;
+    try {
+      const r = await oapi(`/${t}s/${id}/decision`, {json: {approve}});
+      haptic("success"); toast(r.message || (approve ? "Подтверждено" : "Отклонено")); render();
+    } catch (e) { btn.disabled = false; haptic("error"); toast(e.message); }
+  };
+  document.querySelectorAll("[data-ok]").forEach((b) => b.onclick = () => decide(b.dataset.ok, true, b));
+  document.querySelectorAll("[data-no]").forEach((b) => b.onclick = () => decide(b.dataset.no, false, b));
+  document.querySelectorAll("[data-r]").forEach((x) => x.onclick = async () => {
+    const [t, id] = x.dataset.r.split(":");
+    const r = await fetch(`/api/${t}s/${id}/receipt`, {headers: {"Authorization": "Bearer " + TOKEN}});
+    if (!r.ok) { toast("Чек не загрузился"); return; }
+    x.closest(".card").insertAdjacentHTML("beforeend", `<img class="rc" src="${URL.createObjectURL(await r.blob())}">`); x.remove();
+  });
+}
+
 // ---------- старт ----------
 (async () => {
   try {
+    WHO = await api("/whoami");
+    if (WHO.role === "owner") {
+      L = "ru";
+      stack = [[TOKEN ? "ohome" : "pin"]]; render(); return;
+    }
     await reload();
     stack = [["home"]]; render();
   } catch (e) {

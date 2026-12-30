@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Integer,
     Boolean,
     CheckConstraint,
     Date,
@@ -42,6 +43,10 @@ class Owner(Base):
     # пароль из OWNER_PASSWORD, который уже применён: чтобы перезапуск сервера
     # не затирал пароль, сменённый в боте (а новый пароль в .env — применялся)
     env_password_hash: Mapped[str | None] = mapped_column(String(255))
+    # PIN для мини-приложения в Telegram; после 5 ошибок вход закрыт на 15 минут
+    pin_hash: Mapped[str | None] = mapped_column(String(255))
+    pin_fails: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
