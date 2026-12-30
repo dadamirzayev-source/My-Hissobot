@@ -41,10 +41,32 @@ if [ -n "$CPID" ]; then
   else
     RELOAD="caddy reload --config $CFG --adapter caddyfile"
   fi
+  B=$(ls -t /root/Caddyfile.backup-* 2>/dev/null | head -1)
+  undo() { [ -n "$B" ] && cat "$B" > "$FILE"; }
+  # 1) сначала проверяем файл, ничего не перезапуская
+  if [ -z "$CT" ] && command -v caddy >/dev/null; then
+    if ! caddy validate --config "$FILE" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
+      undo
+      echo "Caddy считает настройку ошибочной, вернул файл как было (Caddy не перезапускался). Пришлите этот вывод:"
+      grep -i -E "error|err" /tmp/caddy-validate.log | tail -5; exit 1
+    fi
+  fi
+  # 2) применяем без остановки другого сайта
   if ! $RELOAD >/tmp/caddy-reload.log 2>&1; then
-    # вернуть как было
-    B=$(ls -t /root/Caddyfile.backup-* | head -1); cat "$B" > "$FILE"; $RELOAD >/dev/null 2>&1
-    echo "Caddy не принял настройку, всё вернул как было. Пришлите этот вывод:"; tail -5 /tmp/caddy-reload.log; exit 1
+    WHY=$( (cat /tmp/caddy-reload.log; [ -z "$CT" ] && journalctl -u caddy -n 30 --no-pager -o cat 2>/dev/null) | grep -i -E "error|refused|admin|2019" | tail -4)
+    if [ -z "$CT" ] && echo "$WHY" | grep -q -i -E "admin|2019|refused"; then
+      # у Caddy выключена «горячая» перезагрузка — перезапускаем (другой сайт пропадёт на 1–2 секунды)
+      echo "Перезапускаю Caddy (1–2 секунды)..."
+      if ! systemctl restart caddy || ! systemctl is-active -q caddy; then
+        undo; systemctl restart caddy
+        echo "Caddy не запустился с новой настройкой, вернул как было. Caddy сейчас: $(systemctl is-active caddy)"
+        journalctl -u caddy -n 30 --no-pager -o cat | grep -i error | tail -4; exit 1
+      fi
+    else
+      undo; $RELOAD >/dev/null 2>&1
+      echo "Caddy не принял настройку, всё вернул как было. Caddy сейчас: $(systemctl is-active caddy 2>/dev/null || echo '?'). Пришлите этот вывод:"
+      echo "$WHY"; exit 1
+    fi
   fi
   sed -i '/^WEB_DOMAIN=/d;/^COMPOSE_PROFILES=/d' .env
   echo "WEB_DOMAIN=$D" >> .env
