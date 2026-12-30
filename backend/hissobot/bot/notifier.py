@@ -311,6 +311,28 @@ class TelegramNotifier(Notifier):
         except Exception:
             log.exception("Не удалось отправить чек клиенту")
 
+    async def client_receipt_added(self, ref: str) -> None:
+        """Клиент приложил чек к своей оплате в мини-приложении — отправляем его владельцу."""
+        ref_type, rid = ref.split(":")
+
+        def build(db):
+            from hissobot.services import receipts
+            r = receipts._get(db, ref_type, int(rid))
+            c = db.get(Client, r.client_id)
+            caption = f"🧾 Чек от клиента <b>{tx.e(c.name)}</b>: оплата №{r.id} · <b>{fmt_money(r.amount, r.currency)}</b>"
+            return [o.telegram_id for o in auth.owners(db)], receipts.path(db, ref_type, int(rid)), caption
+
+        try:
+            chats, path, caption = await in_db(build)
+        except Exception:
+            log.exception("Чек не найден: %s", ref)
+            return
+        for chat in chats:
+            try:
+                await self.bot.send_photo(chat, FSInputFile(path), caption=caption)
+            except Exception:
+                log.exception("Не удалось отправить чек владельцу")
+
     async def transfer_edited(self, transfer_id: int) -> None:
         def build(db):
             t = transfers.get_transfer(db, transfer_id)

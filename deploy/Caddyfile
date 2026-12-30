@@ -1,0 +1,5 @@
+# Адрес берётся из WEB_DOMAIN в .env (по умолчанию бесплатный 188-227-106-113.sslip.io)
+{$WEB_DOMAIN} {
+	encode gzip
+	reverse_proxy app:8000
+}

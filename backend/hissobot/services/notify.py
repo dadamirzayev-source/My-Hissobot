@@ -26,6 +26,7 @@ class Notifier:
     async def comment_added(self, ref: str) -> None: ...  # ref = 'payment:5'
     async def backup_now(self, _: object = None) -> None: ...  # «Копия сейчас» из приложения
     async def receipt_added(self, ref: str) -> None: ...  # владелец приложил фото чека, ref = 'payment:5'
+    async def client_receipt_added(self, ref: str) -> None: ...  # клиент приложил чек в мини-приложении
 
 
 class RecordingNotifier(Notifier):

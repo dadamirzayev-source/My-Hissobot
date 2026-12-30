@@ -136,3 +136,9 @@ python -m pytest -q
 Восстановление на новом сервере: поставить программу, заполнить `.env` (токен бота и пароли в копию
 не попадают — храните их отдельно), загрузить файл и выполнить
 `bash /opt/my-hissobot/deploy/restore.sh /root/nano-energy-backup-....json.gz`.
+
+## Мини-приложение для клиентов в Telegram
+
+Клиент открывает его кнопкой «Nano Energy» слева от поля ввода в боте. Вход — через Telegram (подпись initData), клиент видит только свои данные: долг в $ и SUM, историю с комментариями и чеками, «Отдал / Получил» деньги или товар, подтверждение и комментарии.
+Страница: `/tma/`, API: `/api/tma/*` (`backend/hissobot/api/webapp.py`, `backend/hissobot/webapp/index.html`).
+Telegram открывает мини-приложения только по https: `deploy/v2-update.sh` один раз ставит в `.env` бесплатный адрес `WEB_DOMAIN=1-2-3-4.sslip.io` и `COMPOSE_PROFILES=https`, а контейнер Caddy сам получает сертификат (нужны свободные порты 80 и 443).

@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from hissobot.api.routes import api, public
+from hissobot.api.webapp import page as tma_page, tma
 from hissobot.config import settings
 from hissobot.db import SessionLocal
 from hissobot.errors import DomainError
@@ -37,6 +38,19 @@ async def rate_loop():
         await asyncio.sleep(3 * 60 * 60)
 
 
+async def set_menu_button(bot):
+    """Кнопка «Приложение» слева от поля ввода в боте открывает мини-приложение."""
+    from aiogram.types import MenuButtonCommands, MenuButtonWebApp, WebAppInfo
+
+    try:
+        if settings.webapp_url.startswith("https://"):
+            await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="📱 Nano", web_app=WebAppInfo(url=settings.webapp_url)))
+        else:
+            await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+    except Exception:
+        log.exception("Не удалось поставить кнопку мини-приложения")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=logging.INFO)
@@ -55,6 +69,7 @@ async def lifespan(app: FastAPI):
             settings.bot_username = me.username or settings.bot_username
         except Exception:
             log.exception("Не удалось связаться с Telegram")
+        await set_menu_button(bot)
         tasks.append(asyncio.create_task(dp.start_polling(bot, handle_signals=False)))
         if settings.daily_report_time:
             from hissobot.bot.daily import daily_loop
@@ -100,6 +115,8 @@ def create_app(with_lifespan: bool = True) -> FastAPI:
 
     app.include_router(public)
     app.include_router(api)
+    app.include_router(tma)
+    app.include_router(tma_page)
     os.makedirs(settings.media_dir, exist_ok=True)
 
     @app.get("/media/receipts/{rest:path}", include_in_schema=False)

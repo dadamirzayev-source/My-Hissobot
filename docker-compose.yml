@@ -31,6 +31,25 @@ services:
     volumes:
       - media:/app/media
 
+  # https для мини-приложения в Telegram. Включается строкой COMPOSE_PROFILES=https в .env
+  # (её ставит deploy/v2-update.sh). Сертификат Let's Encrypt Caddy получает и продлевает сам.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    profiles: ["https"]
+    depends_on: [app]
+    environment:
+      WEB_DOMAIN: ${WEB_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   pgdata:
   media:
+  caddy_data:
+  caddy_config:
