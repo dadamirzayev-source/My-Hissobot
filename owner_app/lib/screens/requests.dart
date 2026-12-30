@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../format.dart';
 import '../widgets.dart';
 import 'deals.dart';
+import 'investments.dart';
 import '../l10n.dart';
 
 /// Подтверждение или отклонение заявки на оплату/возврат с комментарием.
@@ -145,6 +146,12 @@ class _RequestsTabState extends State<RequestsTab> {
             if (dash['prepaid']['USD'] != '0.00' || dash['prepaid']['UZS'] != '0.00')
               _row(Icons.account_balance_wallet_rounded, AppColors.purple, tr('Вы должны клиентам', 'Siz mijozlarga qarzsiz'),
                   _both(dash['prepaid']), onTap: () => _open(const DebtScreen(owes: true))),
+            _row(
+                Icons.rocket_launch_outlined,
+                AppColors.orange,
+                tr('В проектах · ${dash['investments']?['active'] ?? 0}', 'Loyihalarda · ${dash['investments']?['active'] ?? 0}'),
+                dash['investments']?['left_usd'] != null ? money(dash['investments']['left_usd'], 'USD') : null,
+                onTap: () => _open(const InvestmentsScreen())),
             _row(Icons.hourglass_top_rounded, AppColors.orange,
                 tr('Ждут подтверждения\nвас: ${dash['wait_owner'] ?? 0} · клиента: ${dash['wait_client'] ?? 0}', 'Tasdiq kutilmoqda\nsizning: ${dash['wait_owner'] ?? 0} · mijozning: ${dash['wait_client'] ?? 0}'), null,
                 onTap: () => _open(const WaitingScreen())),
