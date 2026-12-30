@@ -505,16 +505,20 @@ class _ClientCardState extends State<ClientCard> {
         continue;
       }
       final op = byRef[ref];
+      final note = (e['comment'] ?? '').toString().trim();
       if (op == null) {
         final m = Map.of(e);
+        m['comments'] = <(String, String)>[if (note.isNotEmpty) (e['actor'].toString(), note)];
         byRef[ref] = m;
         out.add(m);
       } else {
-        // сумма и статус — последние; дата — первая; комментарий — первый, что был
+        // сумма, статус и чек — последние; дата — первая; комментарии — все по порядку
         op['amount'] = e['amount'];
         op['amount_uz'] = e['amount_uz'];
         op['ref_status'] = e['ref_status'];
-        if ((op['comment'] ?? '').toString().isEmpty) op['comment'] = e['comment'];
+        op['has_receipt'] = e['has_receipt'];
+        final list = op['comments'] as List<(String, String)>;
+        if (note.isNotEmpty && !list.any((c) => c.$2 == note)) list.add((e['actor'].toString(), note));
       }
     }
     return out.reversed.toList();
@@ -581,7 +585,9 @@ class _ClientCardState extends State<ClientCard> {
     final fixable = ok && const {'transfer', 'payment', 'payout'}.contains(e['ref_type']);
     final amount = tr(e['amount'] ?? '', e['amount_uz'] ?? e['amount'] ?? '');
     final comment = (e['comment'] ?? '').toString();
-    final line2 = [if (title != null) '№${e['ref_id']}', _short(e['created_at']), if (comment.isNotEmpty) comment].join(' · ');
+    // комментарии операции — отдельными строками под ней, целиком
+    final comments = (e['comments'] as List<(String, String)>?) ?? [if (comment.isNotEmpty) (e['actor'].toString(), comment)];
+    final line2 = [if (title != null) '№${e['ref_id']}', _short(e['created_at'])].join(' · ');
     final amountColor = dead ? AppColors.muted : (_received(e) ? AppColors.green : AppColors.orange);
     return InkWell(
       onTap: fixable
@@ -668,6 +674,16 @@ class _ClientCardState extends State<ClientCard> {
                       ],
                     ],
                   ),
+                  for (final c in comments)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        '💬 ${c.$1 == 'client' ? tr('Клиент', 'Mijoz') : tr('Вы', 'Siz')}: ${c.$2}',
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.text, fontSize: 13, fontStyle: FontStyle.italic),
+                      ),
+                    ),
                 ],
               ),
             ),
