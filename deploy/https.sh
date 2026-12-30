@@ -8,7 +8,7 @@ cd /opt/my-hissobot
 
 IP=$(echo "${SSH_CONNECTION:-}" | awk '{print $3}')
 [ -n "$IP" ] || IP=$(hostname -I | awk '{print $1}')
-D="$(echo "$IP" | tr . -).sslip.io"
+D="hissob.$(echo "$IP" | tr . -).sslip.io"   # свой поддомен: голый адрес уже занят другим сайтом
 
 
 # ---------- порты держит Caddy (на сервере или в Docker) ----------
@@ -27,7 +27,7 @@ if [ -n "$CPID" ]; then
   if [ -n "$CT" ]; then FILE=/proc/$CPID/root$CFG; else FILE=$CFG; fi
   if [ ! -f "$FILE" ]; then echo "Не нашёл файл настроек Caddy ($CFG). Пришлите этот вывод."; exit 1; fi
   UP="127.0.0.1:8010"; [ -n "$CT" ] && UP="$IP:8010"
-  if grep -q "^$D " "$FILE"; then
+  if grep -q -F "$D" "$FILE"; then
     echo "Адрес $D в Caddy уже есть."
   else
     cp "$FILE" "/root/Caddyfile.backup-$(date +%Y%m%d-%H%M%S)" || { echo "Не удалось сделать копию настроек Caddy."; exit 1; }

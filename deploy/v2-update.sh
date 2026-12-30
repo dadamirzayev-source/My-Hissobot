@@ -5,14 +5,14 @@ cd /opt/my-hissobot
 git pull -q
 
 # Адрес с https для мини-приложения в Telegram (один раз). Своего домена нет —
-# берём бесплатный вида 1-2-3-4.sslip.io, он всегда указывает на IP этого сервера.
+# берём бесплатный вида hissob.1-2-3-4.sslip.io, он всегда указывает на IP этого сервера.
 if ! grep -q '^WEB_DOMAIN=.\+' .env; then
   IP=$(echo "${SSH_CONNECTION:-}" | awk '{print $3}')
   [ -n "$IP" ] || IP=$(hostname -I | awk '{print $1}')
   busy=$(ss -ltnH '( sport = :80 or sport = :443 )' 2>/dev/null)
   if [ -n "$IP" ] && [ -z "$busy" ]; then
     sed -i '/^WEB_DOMAIN=/d;/^COMPOSE_PROFILES=/d' .env
-    echo "WEB_DOMAIN=$(echo "$IP" | tr . -).sslip.io" >> .env
+    echo "WEB_DOMAIN=hissob.$(echo "$IP" | tr . -).sslip.io" >> .env
     echo "COMPOSE_PROFILES=https" >> .env
     command -v ufw >/dev/null && { ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; } || true
   else
